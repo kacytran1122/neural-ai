@@ -23,7 +23,7 @@ model, preprocess = clip.load("ViT-B/32", device=device)
 # Load image
 image = preprocess(Image.open("outfit.jpg")).unsqueeze(0).to(device)
 
-# Example text prompts (you’ll expand this later)
+# Example text prompts 
 text = clip.tokenize([
     "a casual outfit",
     "a formal outfit",
@@ -79,7 +79,7 @@ def hue_distance(h1, h2):
     return min(diff, 180 - diff)
 
 def harmony_score(hsv_colors):
-    hues = hsv_colors[:, 0].astype(np.int32)  # 🔥 fix here
+    hues = hsv_colors[:, 0].astype(np.int32) 
     n = len(hues)
 
     scores = []
