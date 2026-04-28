@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
-import { motion } from "framer-motion"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { HelpCircle, LogOut, ScanLine, Sparkles, UserRound } from "lucide-react"
 
 type Detection = {
   label: string
@@ -10,334 +10,616 @@ type Detection = {
   y: number
   w: number
   h: number
+  color: string
 }
+
+type OutfitScore = {
+  overall: number
+  colorHarmony: number
+  compatibility: number
+  verdict: string
+}
+
+type AnalyzeResponse = {
+  personDetected: boolean
+  personCount: number
+  detections: Detection[]
+  score: OutfitScore
+  fitContext: string
+  recommendation: string
+}
+
+type UserSession = {
+  token: string
+  user: {
+    id: string
+    name: string
+    email: string
+  }
+}
+
+const tabs = ["home", "features", "impact"] as const
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
 export default function Page() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const captureCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
   const currentDetections = useRef<Detection[]>([])
   const renderBoxes = useRef<Detection[]>([])
+  const requestInFlight = useRef(false)
 
-  const [detectedObject, setDetectedObject] = useState<Detection | null>(null)
-
-  const [styleScore, setStyleScore] = useState("Calculating...")
-  const [fitContext, setFitContext] = useState("Analyzing...")
+  const [detections, setDetections] = useState<Detection[]>([])
+  const [score, setScore] = useState<OutfitScore>({
+    overall: 0,
+    colorHarmony: 0,
+    compatibility: 0,
+    verdict: "Scanning",
+  })
+  const [fitContext, setFitContext] = useState("Point camera at one person")
+  const [recommendation, setRecommendation] = useState("Point the camera at one full person so Fitza can analyze the outfit.")
+  const [showRecommendation, setShowRecommendation] = useState(false)
+  const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [analysisError, setAnalysisError] = useState("")
 
   const [entered, setEntered] = useState(false)
-  const [activeTab, setActiveTab] = useState("home")
+  const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
+  const [session, setSession] = useState<UserSession | null>(null)
+  const [showAuth, setShowAuth] = useState(false)
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login")
+  const [authName, setAuthName] = useState("")
+  const [authEmail, setAuthEmail] = useState("")
+  const [authPassword, setAuthPassword] = useState("")
+  const [authError, setAuthError] = useState("")
+  const [authLoading, setAuthLoading] = useState(false)
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
   const impactRef = useRef<HTMLDivElement>(null)
 
-  /* CAMERA */
   useEffect(() => {
-    if (!entered) return
-    let stream: MediaStream
+    const saved = window.localStorage.getItem("fitza_session")
+    if (!saved) return
 
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
-      .then(s => {
-        stream = s
-        if (videoRef.current) videoRef.current.srcObject = stream
-      })
-
-    return () => stream?.getTracks().forEach(track => track.stop())
-  }, [entered])
-
-  /* DETECTION SIMULATION */
-  useEffect(() => {
-    if (!entered) return
-    const interval = setInterval(generateDetection, 1500)
-    return () => clearInterval(interval)
-  }, [entered])
-
-  /* USER CONTEXT SIM */
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const scores = ["7.8 / 10", "8.5 / 10", "6.9 / 10", "9.1 / 10"]
-      const contexts = ["Casual Day Out", "Streetwear Fit", "Minimalist Style", "Summer Look"]
-
-      setStyleScore(scores[Math.random() * scores.length | 0])
-      setFitContext(contexts[Math.random() * contexts.length | 0])
-    }, 2000)
-
-    return () => clearInterval(interval)
+    try {
+      setSession(JSON.parse(saved) as UserSession)
+    } catch {
+      window.localStorage.removeItem("fitza_session")
+    }
   }, [])
 
-  const generateDetection = () => {
-    if (!canvasRef.current) return
-    const canvas = canvasRef.current
-
-    const labels = ["shirt", "pants", "shoes", "jacket"]
-
-    const w = Math.random() * 150 + 80
-    const h = Math.random() * 150 + 80
-    const x = Math.random() * (canvas.width - w)
-    const y = Math.random() * (canvas.height - h)
-
-    const d: Detection = {
-      label: labels[Math.random() * labels.length | 0],
-      confidence: Math.random(),
-      x, y, w, h
-    }
-
-    currentDetections.current = [d]
-    setDetectedObject(d)
-
-    if (!renderBoxes.current.length) renderBoxes.current = [d]
+  const saveSession = (nextSession: UserSession) => {
+    window.localStorage.setItem("fitza_session", JSON.stringify(nextSession))
+    setSession(nextSession)
+    setShowAuth(false)
+    setEntered(true)
   }
 
-  const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+  const logout = () => {
+    window.localStorage.removeItem("fitza_session")
+    setSession(null)
+    setEntered(false)
+    setShowAuth(false)
+    currentDetections.current = []
+    renderBoxes.current = []
+    setDetections([])
+  }
 
-  useEffect(() => {
-    let id: number
-    const loop = () => {
-      drawBox()
-      id = requestAnimationFrame(loop)
+  const submitAuth = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setAuthError("")
+    setAuthLoading(true)
+
+    try {
+      const response = await fetch(`${API_BASE}/api/auth/${authMode}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: authName,
+          email: authEmail,
+          password: authPassword,
+        }),
+      })
+
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || "Authentication failed")
+
+      saveSession(data as UserSession)
+      setAuthPassword("")
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Authentication failed")
+    } finally {
+      setAuthLoading(false)
     }
-    loop()
-    return () => cancelAnimationFrame(id)
+  }
+
+  const captureFrame = useCallback(() => {
+    const video = videoRef.current
+    if (!video || !video.videoWidth || !video.videoHeight) return Promise.resolve<Blob | null>(null)
+
+    const canvas = captureCanvasRef.current ?? document.createElement("canvas")
+    captureCanvasRef.current = canvas
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return Promise.resolve<Blob | null>(null)
+
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+
+    return new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.82)
+    })
   }, [])
 
-  const drawBox = () => {
-    if (!videoRef.current || !canvasRef.current) return
-    const ctx = canvasRef.current.getContext("2d")
-    if (!ctx) return
+  const analyzeFrame = useCallback(async () => {
+    if (requestInFlight.current) return
 
+    const blob = await captureFrame()
+    if (!blob) return
+
+    requestInFlight.current = true
+    setIsAnalyzing(true)
+
+    try {
+      const formData = new FormData()
+      formData.append("image", blob, "camera-frame.jpg")
+
+      const response = await fetch(`${API_BASE}/api/analyze`, {
+        method: "POST",
+        headers: session ? { Authorization: `Bearer ${session.token}` } : undefined,
+        body: formData,
+      })
+
+      if (!response.ok) {
+        const details = await response.json().catch(() => null)
+        throw new Error(details?.error || `Analyzer returned ${response.status}`)
+      }
+
+      const result = (await response.json()) as AnalyzeResponse
+      const boxes = result.personDetected && result.personCount === 1 ? result.detections ?? [] : []
+
+      currentDetections.current = boxes
+      if (!boxes.length) renderBoxes.current = []
+      if (!renderBoxes.current.length) renderBoxes.current = boxes
+
+      setDetections(boxes)
+      setScore(result.score)
+      setFitContext(result.fitContext)
+      setRecommendation(result.recommendation)
+      setAnalysisError("")
+    } catch (error) {
+      setAnalysisError(error instanceof Error ? error.message : "Unable to analyze frame")
+      if (error instanceof Error && error.message.toLowerCase().includes("log in")) logout()
+      currentDetections.current = []
+      renderBoxes.current = []
+      setDetections([])
+      setScore({
+        overall: 0,
+        colorHarmony: 0,
+        compatibility: 0,
+        verdict: "Analyzer offline",
+      })
+      setFitContext("Start the backend on port 3001")
+    } finally {
+      requestInFlight.current = false
+      setIsAnalyzing(false)
+    }
+  }, [captureFrame, session])
+
+  const drawDetections = useCallback(() => {
     const video = videoRef.current
     const canvas = canvasRef.current
+    if (!video || !canvas) return
+
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return
 
     canvas.width = video.videoWidth || window.innerWidth
     canvas.height = video.videoHeight || window.innerHeight
-
     ctx.clearRect(0, 0, canvas.width, canvas.height)
 
-    const target = currentDetections.current[0]
-    if (!target) return
+    const targets = currentDetections.current
+    if (!targets.length) return
 
-    const prev = renderBoxes.current[0] || target
+    const smoothBoxes = targets.map((target, index) => {
+      const prev = renderBoxes.current[index] || target
+      return {
+        ...target,
+        x: lerp(prev.x, target.x, 0.12),
+        y: lerp(prev.y, target.y, 0.12),
+        w: lerp(prev.w, target.w, 0.12),
+        h: lerp(prev.h, target.h, 0.12),
+      }
+    })
 
-    const smooth = {
-      ...target,
-      x: lerp(prev.x, target.x, 0.1),
-      y: lerp(prev.y, target.y, 0.1),
-      w: lerp(prev.w, target.w, 0.1),
-      h: lerp(prev.h, target.h, 0.1)
+    smoothBoxes.forEach((box) => {
+      ctx.strokeStyle = box.color
+      ctx.lineWidth = box.label === "person" ? 4 : 3
+      ctx.strokeRect(box.x, box.y, box.w, box.h)
+
+      ctx.fillStyle = box.label === "person" ? "rgba(0, 0, 0, 0.72)" : box.color
+      ctx.fillRect(box.x, Math.max(0, box.y - 28), Math.max(92, box.label.length * 10 + 58), 28)
+      ctx.fillStyle = box.label === "person" ? "#ffffff" : "#111827"
+      ctx.font = "600 14px Arial"
+      ctx.fillText(`${box.label} ${Math.round(box.confidence * 100)}%`, box.x + 10, Math.max(18, box.y - 9))
+    })
+
+    renderBoxes.current = smoothBoxes
+  }, [])
+
+  useEffect(() => {
+    if (!entered) return
+    let stream: MediaStream | undefined
+
+    navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: { ideal: "environment" } } })
+      .then((cameraStream) => {
+        stream = cameraStream
+        if (videoRef.current) videoRef.current.srcObject = cameraStream
+      })
+      .catch(() => {
+        setFitContext("Camera permission needed")
+      })
+
+    return () => stream?.getTracks().forEach((track) => track.stop())
+  }, [entered])
+
+  useEffect(() => {
+    if (!entered) return
+
+    const firstFrame = window.setTimeout(analyzeFrame, 1000)
+    const interval = window.setInterval(analyzeFrame, 7000)
+    return () => {
+      window.clearTimeout(firstFrame)
+      clearInterval(interval)
+    }
+  }, [entered, analyzeFrame])
+
+  useEffect(() => {
+    let id: number
+
+    const loop = () => {
+      drawDetections()
+      id = requestAnimationFrame(loop)
     }
 
-    ctx.strokeStyle = "#00AEEF"
-    ctx.lineWidth = 3
-    ctx.strokeRect(smooth.x, smooth.y, smooth.w, smooth.h)
+    loop()
+    return () => cancelAnimationFrame(id)
+  }, [drawDetections])
 
-    renderBoxes.current = [smooth]
-  }
-
-  const recommendation = useMemo(() => {
-    if (!detectedObject) return "Scanning outfit..."
-
-    const item = detectedObject.label
-
-    if (item === "shirt") return "Try layering or adjusting color contrast"
-    if (item === "pants") return "Consider better fit or proportion"
-    if (item === "shoes") return "Shoes can elevate this look"
-    if (item === "jacket") return "Layering adds depth to your outfit"
-
-    return "Style looks balanced"
-  }, [detectedObject])
-
-  /* SCROLLSPY */
   useEffect(() => {
     const sections = [
       { id: "home", ref: homeRef },
       { id: "features", ref: featuresRef },
-      { id: "impact", ref: impactRef }
+      { id: "impact", ref: impactRef },
     ]
 
     const observer = new IntersectionObserver(
       (entries) => {
-        entries.forEach(entry => {
+        entries.forEach((entry) => {
           if (entry.isIntersecting) {
             const id = entry.target.getAttribute("data-section")
-            if (id) setActiveTab(id)
+            if (id === "home" || id === "features" || id === "impact") setActiveTab(id)
           }
         })
       },
       {
         threshold: 0.3,
-        rootMargin: "-20% 0px -40% 0px"
+        rootMargin: "-20% 0px -40% 0px",
       }
     )
 
-    sections.forEach(sec => sec.ref.current && observer.observe(sec.ref.current))
+    sections.forEach((sec) => sec.ref.current && observer.observe(sec.ref.current))
     return () => observer.disconnect()
   }, [])
 
-  /* LANDING PAGE */
-  if (!entered) {
+  if (showAuth && !session) {
     return (
-      <div className="h-screen w-screen relative overflow-hidden text-white">
-
-        <video autoPlay loop muted playsInline className="absolute inset-0 w-full h-full object-cover">
+      <div className="relative min-h-screen w-screen overflow-hidden bg-black text-white">
+        <video autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover">
           <source src="/fashion.mp4" type="video/mp4" />
         </video>
+        <div className="absolute inset-0 bg-black/65" />
 
-        <div className="absolute inset-0 bg-black/50" />
+        <div className="relative z-10 flex min-h-screen items-center justify-center px-5 py-10">
+          <div className="w-full max-w-md rounded-lg border border-white/15 bg-black/65 p-6 backdrop-blur">
+            <div className="mb-6">
+              <h1 className="text-2xl font-semibold">FITZA AI</h1>
+              <p className="mt-2 text-sm text-white/65">Sign in to start the one-person outfit detector.</p>
+            </div>
 
-        {/* NAV */}
-        <div className="absolute top-0 left-0 right-0 z-20 flex justify-between items-center px-10 py-6">
-          <h1 className="text-2xl font-semibold">FITZA AI</h1>
-
-          <div className="hidden md:flex gap-10 text-sm relative">
-            {["home", "features", "impact"].map(tab => (
-              <div key={tab} className="relative">
-                <button
-                  onClick={() => {
-                    const map = { home: homeRef, features: featuresRef, impact: impactRef }
-                    map[tab as keyof typeof map]?.current?.scrollIntoView({ behavior: "smooth" })
-                  }}
-                  className={`pb-2 capitalize transition ${
-                    activeTab === tab ? "text-blue-300" : "text-white/70"
-                  }`}
-                >
-                  {tab}
-                </button>
-
-                {activeTab === tab && (
-                  <motion.div
-                    layoutId="underline"
-                    className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-400"
-                    transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                  />
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* SCROLL SECTIONS */}
-        <div className="relative z-10 h-full overflow-y-scroll snap-y snap-mandatory">
-
-          {/* HOME */}
-          <div ref={homeRef} data-section="home" className="h-screen flex items-center px-16 snap-start">
-            <div>
-              <h1 className="text-5xl font-bold mb-6">
-                Scan Your Outfit. <br /> Dress With Confidence.
-              </h1>
-
+            <div className="mb-5 grid grid-cols-2 rounded-full bg-white/10 p-1">
               <button
-                onClick={() => setEntered(true)}
-                className="bg-white/10 px-6 py-3 rounded-full"
+                type="button"
+                onClick={() => {
+                  setAuthMode("login")
+                  setAuthError("")
+                }}
+                className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                  authMode === "login" ? "bg-white text-black" : "text-white/70"
+                }`}
               >
-                Step into Fitza
+                Login
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("signup")
+                  setAuthError("")
+                }}
+                className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                  authMode === "signup" ? "bg-white text-black" : "text-white/70"
+                }`}
+              >
+                Sign up
               </button>
             </div>
+
+            <form onSubmit={submitAuth} className="space-y-4">
+              {authMode === "signup" && (
+                <label className="block text-sm">
+                  <span className="mb-2 block text-white/70">Name</span>
+                  <input
+                    value={authName}
+                    onChange={(event) => setAuthName(event.target.value)}
+                    className="w-full rounded-lg border border-white/15 bg-white/10 px-4 py-3 text-white outline-none transition placeholder:text-white/35 focus:border-sky-300"
+                    placeholder="Your name"
+                  />
+                </label>
+              )}
+
+              <label className="block text-sm">
+                <span className="mb-2 block text-white/70">Email</span>
+                <input
+                  type="email"
+                  value={authEmail}
+                  onChange={(event) => setAuthEmail(event.target.value)}
+                  className="w-full rounded-lg border border-white/15 bg-white/10 px-4 py-3 text-white outline-none transition placeholder:text-white/35 focus:border-sky-300"
+                  placeholder="you@example.com"
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-2 block text-white/70">Password</span>
+                <input
+                  type="password"
+                  value={authPassword}
+                  onChange={(event) => setAuthPassword(event.target.value)}
+                  className="w-full rounded-lg border border-white/15 bg-white/10 px-4 py-3 text-white outline-none transition placeholder:text-white/35 focus:border-sky-300"
+                  placeholder="At least 6 characters"
+                />
+              </label>
+
+              {authError && <p className="rounded-lg bg-red-500/15 px-4 py-3 text-sm text-red-100">{authError}</p>}
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-sky-400 px-5 py-3 font-semibold text-black transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <UserRound size={18} />
+                {authLoading ? "Please wait..." : authMode === "login" ? "Login" : "Create account"}
+              </button>
+            </form>
           </div>
-
-          {/* FEATURES */}
-          <div ref={featuresRef} data-section="features" className="min-h-screen flex items-center px-16 snap-start">
-            <div className="w-full max-w-6xl">
-
-              <h1 className="text-6xl font-bold mb-6">How Fitza AI Thinks</h1>
-
-              <p className="text-white/70 mb-16 max-w-2xl">
-                A fashion intelligence loop that analyzes your outfit,
-                evaluates style harmony, and delivers instant recommendations.
-              </p>
-
-              <div className="space-y-20">
-
-                {[
-                  ["Capture", "Scan or upload your outfit instantly."],
-                  ["Detect", "AI identifies clothing items and colors."],
-                  ["Analyze", "Evaluate color harmony and compatibility."],
-                  ["Score", "Generate a confidence score."],
-                  ["Recommend", "Get smart outfit improvements."]
-                ].map(([title, desc], i) => (
-                  <motion.div
-                    key={i}
-                    initial={{ opacity: 0, y: 60 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    transition={{ delay: i * 0.1 }}
-                  >
-                    <h2 className="text-xl text-blue-300">{title}</h2>
-                    <p className="text-white/70">{desc}</p>
-                  </motion.div>
-                ))}
-
-              </div>
-            </div>
-          </div>
-
-          {/* IMPACT */}
-          <div ref={impactRef} data-section="impact" className="min-h-screen flex items-center px-16 snap-start">
-            <div className="w-full max-w-6xl">
-
-              <h1 className="text-6xl font-bold mb-6">
-                From Uncertainty → Confidence
-              </h1>
-
-              <p className="text-white/70 mb-16 max-w-2xl">
-                Fitza AI transforms outfit decisions into fast, confident choices.
-              </p>
-
-              <div className="grid md:grid-cols-3 gap-8">
-
-                {[
-                  ["Instant Feedback", "Get outfit ratings instantly."],
-                  ["Time Saving", "Reduce outfit decisions to seconds."],
-                  ["Confidence Boost", "Know your outfit works."],
-                  ["Smart Styling", "Improve coordination and color."],
-                  ["Less Stress", "Eliminate decision fatigue."],
-                  ["Personalized", "AI adapts to your style."]
-                ].map(([title, desc], i) => (
-                  <motion.div
-                    key={i}
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    whileInView={{ opacity: 1, scale: 1 }}
-                    transition={{ delay: i * 0.1 }}
-                    className="p-6 rounded-2xl bg-white/10 backdrop-blur"
-                  >
-                    <h2 className="text-lg font-semibold">{title}</h2>
-                    <p className="text-sm text-white/70">{desc}</p>
-                  </motion.div>
-                ))}
-
-              </div>
-
-            </div>
-          </div>
-
         </div>
       </div>
     )
   }
 
-  /* CAMERA UI */
+  if (!entered) {
+    return (
+      <div className="relative h-screen w-screen overflow-hidden text-white">
+        <video autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover">
+          <source src="/fashion.mp4" type="video/mp4" />
+        </video>
+
+        <div className="absolute inset-0 bg-black/55" />
+
+        <div className="absolute left-0 right-0 top-0 z-20 flex items-center justify-between px-6 py-5 md:px-10">
+          <h1 className="text-2xl font-semibold tracking-normal">FITZA AI</h1>
+
+          <div className="flex items-center gap-5">
+            <div className="hidden gap-10 text-sm md:flex">
+              {tabs.map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => {
+                    const map = { home: homeRef, features: featuresRef, impact: impactRef }
+                    map[tab].current?.scrollIntoView({ behavior: "smooth" })
+                  }}
+                  className={`border-b-2 pb-2 capitalize transition ${
+                    activeTab === tab ? "border-sky-400 text-sky-300" : "border-transparent text-white/70"
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+            {session && (
+              <button
+                type="button"
+                onClick={logout}
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm text-white/80 transition hover:bg-white/20"
+              >
+                <LogOut size={16} />
+                Logout
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="relative z-10 h-full snap-y snap-mandatory overflow-y-scroll">
+          <div ref={homeRef} data-section="home" className="flex h-screen snap-start items-center px-6 md:px-16">
+            <div className="max-w-3xl">
+              <h1 className="mb-6 text-4xl font-bold leading-tight md:text-6xl">
+                Detect the outfit. Score the harmony.
+              </h1>
+
+              <p className="mb-8 max-w-xl text-base text-white/75 md:text-lg">
+                Point your camera at one person and Fitza checks color harmony, item compatibility, and overall outfit balance.
+              </p>
+
+              <button
+                onClick={() => {
+                  if (session) {
+                    setEntered(true)
+                    return
+                  }
+
+                  setShowAuth(true)
+                }}
+                className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
+              >
+                <ScanLine size={18} />
+                Start detection
+              </button>
+            </div>
+          </div>
+
+          <div ref={featuresRef} data-section="features" className="flex min-h-screen snap-start items-center px-6 md:px-16">
+            <div className="w-full max-w-6xl">
+              <h1 className="mb-6 text-4xl font-bold md:text-6xl">How Fitza AI Thinks</h1>
+
+              <p className="mb-14 max-w-2xl text-white/70">
+                A fashion intelligence loop that detects a full outfit, evaluates color harmony, and scores item compatibility.
+              </p>
+
+              <div className="grid gap-5 md:grid-cols-5">
+                {[
+                  ["Capture", "Open the camera."],
+                  ["Detect", "Find the person and clothing regions."],
+                  ["Analyze", "Read colors and outfit balance."],
+                  ["Score", "Show a clear outfit rating."],
+                  ["Recommend", "Reveal advice when asked."],
+                ].map(([title, desc]) => (
+                  <div key={title} className="rounded-lg border border-white/15 bg-black/25 p-5 backdrop-blur">
+                    <h2 className="mb-2 text-lg font-semibold text-sky-300">{title}</h2>
+                    <p className="text-sm text-white/70">{desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div ref={impactRef} data-section="impact" className="flex min-h-screen snap-start items-center px-6 md:px-16">
+            <div className="w-full max-w-6xl">
+              <h1 className="mb-6 text-4xl font-bold md:text-6xl">From uncertainty to confidence</h1>
+
+              <p className="mb-14 max-w-2xl text-white/70">
+                Fitza AI turns a quick camera scan into a practical score and a styling next step.
+              </p>
+
+              <div className="grid gap-6 md:grid-cols-3">
+                {[
+                  ["Full Outfit Detection", "Focus on one person instead of classifying a single item."],
+                  ["Harmony Score", "Judge whether the outfit colors work together."],
+                  ["Compatibility Score", "Estimate how well the pieces belong in the same look."],
+                ].map(([title, desc]) => (
+                  <div key={title} className="rounded-lg bg-white/10 p-6 backdrop-blur">
+                    <h2 className="mb-2 text-lg font-semibold">{title}</h2>
+                    <p className="text-sm text-white/70">{desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="relative w-screen h-screen bg-black text-white">
+    <main className="relative h-screen w-screen overflow-hidden bg-black text-white">
+      <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-cover" />
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/35" />
 
-      <video ref={videoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
-      <canvas ref={canvasRef} className="absolute inset-0" />
+      <section className="absolute left-4 top-4 w-[calc(100%-2rem)] rounded-lg border border-white/15 bg-black/55 p-4 backdrop-blur md:left-6 md:top-6 md:w-80">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <p className="text-xs uppercase text-sky-300">Detection task</p>
+            <h2 className="text-lg font-semibold">Trained person detector</h2>
+            <p className="text-xs text-white/55">{session?.user.name}</p>
+          </div>
+          <UserRound className="text-sky-300" size={24} />
+        </div>
 
-      {/* DETECTED */}
-      <div className="absolute top-6 left-6 bg-black/50 p-4 rounded-xl">
-        <h2 className="text-sm text-blue-300">Detected</h2>
-        <p>{detectedObject?.label || "..."}</p>
+        <div className="flex flex-wrap gap-2">
+          <span className="rounded-full bg-white/12 px-3 py-1 text-sm">
+            {detections.length === 1 ? "One person locked" : "Waiting for one person"}
+          </span>
+        </div>
+        <p className="mt-3 text-xs text-white/60">
+          {isAnalyzing ? "Analyzing live frame..." : analysisError || "Live ML scan refreshes every few seconds."}
+        </p>
+      </section>
+
+      <button
+        type="button"
+        onClick={logout}
+        aria-label="Logout"
+        title="Logout"
+        className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur transition hover:bg-black/70 md:right-6 md:top-6"
+      >
+        <LogOut size={20} />
+      </button>
+
+      <section className="absolute bottom-5 left-4 right-4 rounded-lg border border-white/15 bg-black/65 p-4 backdrop-blur md:bottom-8 md:left-auto md:right-8 md:w-96">
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs uppercase text-sky-300">{fitContext}</p>
+            <div className="mt-1 flex items-end gap-3">
+              <h2 className="text-5xl font-bold leading-none">{score.overall || "--"}</h2>
+              <span className="pb-1 text-sm text-white/65">/ 100</span>
+            </div>
+            <p className="mt-1 text-sm text-white/75">{score.verdict}</p>
+          </div>
+
+          <button
+            type="button"
+            aria-label="Show outfit recommendation"
+            title="Show outfit recommendation"
+            onClick={() => setShowRecommendation((current) => !current)}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sky-400 text-black transition hover:bg-sky-300"
+          >
+            <HelpCircle size={22} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <ScoreMeter label="Color harmony" value={score.colorHarmony} />
+          <ScoreMeter label="Compatibility" value={score.compatibility} />
+        </div>
+
+        {showRecommendation && (
+          <div className="mt-4 rounded-lg bg-white/10 p-4">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-sky-200">
+              <Sparkles size={16} />
+              Recommendation
+            </div>
+            <p className="text-sm leading-6 text-white/80">{recommendation}</p>
+          </div>
+        )}
+      </section>
+    </main>
+  )
+}
+
+function ScoreMeter({ label, value }: { label: string; value: number }) {
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-2 text-xs text-white/70">
+        <span>{label}</span>
+        <span>{value || "--"}</span>
       </div>
-
-      {/* USERS */}
-      <div className="absolute top-24 left-6 bg-black/50 p-4 rounded-xl">
-        <h2 className="text-sm text-blue-300">Fit Context</h2>
-        <p>{fitContext}</p>
-        <p>{styleScore}</p>
+      <div className="h-2 overflow-hidden rounded-full bg-white/15">
+        <div className="h-full rounded-full bg-sky-400 transition-all" style={{ width: `${value || 0}%` }} />
       </div>
-
-      {/* RECOMMENDATION */}
-      <div className="absolute bottom-10 left-1/2 -translate-x-1/2 bg-white/10 px-6 py-4 rounded-xl backdrop-blur">
-        {recommendation}
-      </div>
-
     </div>
   )
 }

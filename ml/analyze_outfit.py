@@ -1,0 +1,372 @@
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+from PIL import Image
+from torchvision.models.detection import FasterRCNN_ResNet50_FPN_Weights, fasterrcnn_resnet50_fpn
+from torchvision.transforms import functional as F
+
+
+PERSON_LABEL = 1
+MIN_PERSON_CONFIDENCE = 0.65
+CATEGORY_TO_ID = {"top": 0, "bottom": 1, "outerwear": 2, "dress": 3, "shoes": 4, "bag": 5, "accessory": 6}
+GNN_MODEL_PATH = Path(__file__).resolve().parents[1] / "item_compatibility_gnn.pth"
+
+
+def clamp(value, low, high):
+    return max(low, min(high, value))
+
+
+def load_model():
+    weights = FasterRCNN_ResNet50_FPN_Weights.DEFAULT
+    model = fasterrcnn_resnet50_fpn(weights=weights, box_score_thresh=MIN_PERSON_CONFIDENCE)
+    model.eval()
+    return model
+
+
+class GraphConv(nn.Module):
+    def __init__(self, in_dim, out_dim):
+        super().__init__()
+        self.linear = nn.Linear(in_dim, out_dim)
+
+    def forward(self, x, adjacency):
+        return self.linear(adjacency @ x)
+
+
+class ItemCompatibilityGNN(nn.Module):
+    def __init__(self, in_dim=525, hidden_dim=256, dropout=0.2):
+        super().__init__()
+        self.gcn1 = GraphConv(in_dim, hidden_dim)
+        self.gcn2 = GraphConv(hidden_dim, hidden_dim)
+        self.dropout = nn.Dropout(dropout)
+        self.graph_head = nn.Sequential(nn.Linear(hidden_dim, 128), nn.ReLU(), nn.Dropout(dropout), nn.Linear(128, 1))
+        self.edge_head = nn.Sequential(nn.Linear(hidden_dim * 2, 128), nn.ReLU(), nn.Dropout(dropout), nn.Linear(128, 1))
+
+    def forward(self, x, adjacency):
+        hidden = torch.relu(self.gcn1(x, adjacency))
+        hidden = self.dropout(hidden)
+        hidden = torch.relu(self.gcn2(hidden, adjacency))
+        graph_score = torch.sigmoid(self.graph_head(hidden.mean(dim=0))).squeeze()
+        return graph_score
+
+
+def one_hot_category(label):
+    vector = np.zeros(len(CATEGORY_TO_ID), dtype=np.float32)
+    index = CATEGORY_TO_ID.get(label, CATEGORY_TO_ID["accessory"])
+    vector[index] = 1.0
+    return vector
+
+
+def pseudo_visual_embedding(rgb):
+    hsv = rgb_to_hsv(rgb)
+    base = np.array(
+        [
+            rgb[0] / 255.0,
+            rgb[1] / 255.0,
+            rgb[2] / 255.0,
+            hsv[0] / 360.0,
+            hsv[1],
+            hsv[2],
+            float(np.mean(rgb)) / 255.0,
+            float(np.std(rgb)) / 128.0,
+        ],
+        dtype=np.float32,
+    )
+    tiled = np.tile(base, 64)
+    return tiled[:512].astype(np.float32)
+
+
+def gnn_compatibility_score(colors, labels):
+    if not GNN_MODEL_PATH.exists() or len(colors) < 2:
+        return None
+
+    model = ItemCompatibilityGNN()
+    model.load_state_dict(torch.load(GNN_MODEL_PATH, map_location="cpu"))
+    model.eval()
+
+    node_features = []
+    for color, label in zip(colors, labels):
+        hsv = rgb_to_hsv(color)
+        color_features = np.array(
+            [hsv[0], hsv[1] * 255.0, hsv[2] * 255.0, 0.0, 0.0, 0.0],
+            dtype=np.float32,
+        )
+        feature = np.concatenate([pseudo_visual_embedding(color), color_features, one_hot_category(label)])
+        node_features.append(feature)
+
+    x = torch.tensor(np.stack(node_features), dtype=torch.float32)
+    count = x.shape[0]
+    adjacency = torch.ones((count, count), dtype=torch.float32)
+    degree = adjacency.sum(dim=1)
+    degree_inv_sqrt = torch.diag(torch.pow(degree, -0.5))
+    adjacency = degree_inv_sqrt @ adjacency @ degree_inv_sqrt
+
+    with torch.no_grad():
+        return float(model(x, adjacency).item())
+
+
+@torch.no_grad()
+def detect_people(image):
+    model = load_model()
+    tensor = F.to_tensor(image)
+    prediction = model([tensor])[0]
+
+    people = []
+    for box, label, score in zip(prediction["boxes"], prediction["labels"], prediction["scores"]):
+        if int(label.item()) != PERSON_LABEL or float(score.item()) < MIN_PERSON_CONFIDENCE:
+            continue
+
+        x1, y1, x2, y2 = [float(v) for v in box.tolist()]
+        area = max(0, x2 - x1) * max(0, y2 - y1)
+        people.append((area, score.item(), [x1, y1, x2, y2]))
+
+    people.sort(reverse=True, key=lambda item: item[0])
+    return [{"confidence": confidence, "box": box} for _, confidence, box in people]
+
+
+def dominant_color(region):
+    pixels = np.asarray(region.convert("RGB"), dtype=np.uint8).reshape(-1, 3)
+    if len(pixels) == 0:
+        return np.array([128, 128, 128], dtype=np.uint8)
+
+    sample_stride = max(1, len(pixels) // 12000)
+    pixels = pixels[::sample_stride]
+
+    quantized = (pixels // 32).astype(np.int16)
+    bins, counts = np.unique(quantized, axis=0, return_counts=True)
+    winner = bins[int(np.argmax(counts))]
+    mask = np.all(quantized == winner, axis=1)
+    return pixels[mask].mean(axis=0).astype(np.uint8)
+
+
+def rgb_to_hsv(rgb):
+    r, g, b = [float(v) / 255.0 for v in rgb]
+    mx = max(r, g, b)
+    mn = min(r, g, b)
+    diff = mx - mn
+
+    if diff == 0:
+        hue = 0
+    elif mx == r:
+        hue = (60 * ((g - b) / diff) + 360) % 360
+    elif mx == g:
+        hue = 60 * ((b - r) / diff) + 120
+    else:
+        hue = 60 * ((r - g) / diff) + 240
+
+    saturation = 0 if mx == 0 else diff / mx
+    value = mx
+    return np.array([hue, saturation, value], dtype=np.float32)
+
+
+def hue_distance(a, b):
+    diff = abs(float(a) - float(b))
+    return min(diff, 360 - diff)
+
+
+def harmony_score(colors):
+    hsv = [rgb_to_hsv(color) for color in colors]
+    pair_scores = []
+
+    for i in range(len(hsv)):
+        for j in range(i + 1, len(hsv)):
+            distance = hue_distance(hsv[i][0], hsv[j][0])
+            saturation_balance = 1.0 - min(1.0, abs(float(hsv[i][1]) - float(hsv[j][1])))
+            value_balance = 1.0 - min(1.0, abs(float(hsv[i][2]) - float(hsv[j][2])))
+
+            if distance < 35:
+                hue_score = 0.96
+            elif 165 <= distance <= 195:
+                hue_score = 0.9
+            elif 95 <= distance <= 145:
+                hue_score = 0.78
+            elif distance < 70:
+                hue_score = 0.68
+            else:
+                hue_score = 0.48
+
+            pair_scores.append((hue_score * 0.65) + (saturation_balance * 0.2) + (value_balance * 0.15))
+
+    return float(np.mean(pair_scores)) if pair_scores else 0.0
+
+
+def compatibility_score(colors, labels):
+    hsv = [rgb_to_hsv(color) for color in colors]
+    values = np.array([color[2] for color in hsv], dtype=np.float32)
+    saturations = np.array([color[1] for color in hsv], dtype=np.float32)
+    hues = np.array([color[0] for color in hsv], dtype=np.float32)
+
+    contrast = clamp(float(values.max() - values.min()) * 1.25, 0.0, 1.0)
+    saturation_control = 1.0 - clamp(float(saturations.std()) * 1.7, 0.0, 1.0)
+    hue_spread = np.mean([hue_distance(a, b) for i, a in enumerate(hues) for b in hues[i + 1 :]])
+    palette_intent = 0.9 if hue_spread < 55 or 145 <= hue_spread <= 205 else 0.68
+
+    heuristic = float((contrast * 0.3) + (saturation_control * 0.32) + (palette_intent * 0.38))
+    gnn_score = gnn_compatibility_score(colors, labels)
+    if gnn_score is None:
+        return heuristic
+    return float((gnn_score * 0.45) + (heuristic * 0.55))
+
+
+def item_regions(person_crop, person_box):
+    width, height = person_crop.size
+    x1, y1, x2, y2 = person_box
+    absolute_x = int(x1)
+    absolute_y = int(y1)
+
+    regions = [
+        ("top", (0.18, 0.18, 0.82, 0.46), "#38bdf8"),
+        ("bottom", (0.2, 0.45, 0.8, 0.76), "#f97316"),
+        ("shoes", (0.18, 0.76, 0.82, 0.96), "#a3e635"),
+    ]
+
+    detections = []
+    colors = []
+    for label, bounds, color in regions:
+        left = int(width * bounds[0])
+        top = int(height * bounds[1])
+        right = int(width * bounds[2])
+        bottom = int(height * bounds[3])
+        crop = person_crop.crop((left, top, right, bottom))
+        colors.append(dominant_color(crop))
+        detections.append(
+            {
+                "label": label,
+                "confidence": 0.74,
+                "x": absolute_x + left,
+                "y": absolute_y + top,
+                "w": right - left,
+                "h": bottom - top,
+                "color": color,
+            }
+        )
+
+    return detections, colors
+
+
+def recommendation(overall, harmony, compatibility):
+    tips = []
+    if harmony < 74:
+        tips.append("Repeat one color from the top or shoes so the palette feels more connected.")
+    if compatibility < 74:
+        tips.append("Balance the silhouette by mixing one fitted piece with one relaxed piece.")
+    if overall >= 86:
+        tips.append("The outfit is cohesive; a small accessory in the same color family would polish it.")
+    if not tips:
+        tips.append("The outfit works well. Shoes or outerwear can be the strongest finishing detail.")
+    return " ".join(tips)
+
+
+def verdict(overall):
+    if overall >= 86:
+        return "Very cohesive"
+    if overall >= 76:
+        return "Strong match"
+    if overall >= 66:
+        return "Good base"
+    return "Needs balance"
+
+
+def analyze(image_path):
+    image = Image.open(image_path).convert("RGB")
+    width, height = image.size
+    people = detect_people(image)
+
+    if len(people) == 0:
+        return {
+            "personDetected": False,
+            "personCount": 0,
+            "image": {"width": width, "height": height},
+            "detections": [],
+            "score": {
+                "overall": 0,
+                "colorHarmony": 0,
+                "compatibility": 0,
+                "verdict": "No person detected",
+            },
+            "fitContext": "No person detected",
+            "recommendation": "Point the camera at one full person so Fitza can analyze the outfit.",
+        }
+
+    if len(people) > 1:
+        return {
+            "personDetected": False,
+            "personCount": len(people),
+            "image": {"width": width, "height": height},
+            "detections": [],
+            "score": {
+                "overall": 0,
+                "colorHarmony": 0,
+                "compatibility": 0,
+                "verdict": "Multiple people detected",
+            },
+            "fitContext": "Frame only one person",
+            "recommendation": "Keep only one person in the camera frame so Fitza can score a single outfit.",
+        }
+
+    confidence = people[0]["confidence"]
+    box = people[0]["box"]
+    x1, y1, x2, y2 = box
+    x1 = clamp(x1, 0, width - 1)
+    y1 = clamp(y1, 0, height - 1)
+    x2 = clamp(x2, x1 + 1, width)
+    y2 = clamp(y2, y1 + 1, height)
+
+    person_crop = image.crop((int(x1), int(y1), int(x2), int(y2)))
+    clothing_detections, colors = item_regions(person_crop, (x1, y1, x2, y2))
+    labels = [item["label"] for item in clothing_detections]
+
+    harmony = harmony_score(colors)
+    compatibility = compatibility_score(colors, labels)
+    overall = int(round(((harmony * 0.45) + (compatibility * 0.55)) * 100))
+    harmony_pct = int(round(harmony * 100))
+    compatibility_pct = int(round(compatibility * 100))
+
+    return {
+        "personDetected": True,
+        "personCount": 1,
+        "image": {"width": width, "height": height},
+        "detections": [
+            {
+                "label": "person",
+                "confidence": round(float(confidence), 3),
+                "x": x1,
+                "y": y1,
+                "w": x2 - x1,
+                "h": y2 - y1,
+                "color": "#ffffff",
+            }
+        ],
+        "score": {
+            "overall": overall,
+            "colorHarmony": harmony_pct,
+            "compatibility": compatibility_pct,
+            "verdict": verdict(overall),
+        },
+        "fitContext": "Person detected",
+        "recommendation": recommendation(overall, harmony_pct, compatibility_pct),
+    }
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(json.dumps({"error": "Missing image path"}))
+        sys.exit(1)
+
+    image_path = Path(sys.argv[1])
+    if not image_path.exists():
+        print(json.dumps({"error": f"Image not found: {image_path}"}))
+        sys.exit(1)
+
+    try:
+        print(json.dumps(analyze(image_path)))
+    except Exception as exc:
+        print(json.dumps({"error": str(exc)}))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
