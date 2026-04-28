@@ -27,6 +27,13 @@ if (!fs.existsSync(USERS_FILE)) {
 app.use(cors());
 app.use(express.json());
 
+app.use((req, res, next) => {
+  if (req.path === "/api/analyze" || req.path === "/api/score") {
+    res.set("Cache-Control", "no-store");
+  }
+  next();
+});
+
 // Set up image upload (stores in /uploads folder)
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -252,6 +259,8 @@ app.post(["/api/analyze", "/api/score"], upload.single("image"), async (req, res
       message: "Outfit analyzer failed",
       error: error.message,
     });
+  } finally {
+    fs.unlink(req.file.path, () => {});
   }
 });
 

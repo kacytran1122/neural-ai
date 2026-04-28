@@ -24,6 +24,10 @@ type OutfitScore = {
 type AnalyzeResponse = {
   personDetected: boolean
   personCount: number
+  image?: {
+    width: number
+    height: number
+  }
   detections: Detection[]
   score: OutfitScore
   fitContext: string
@@ -36,6 +40,9 @@ const DEPLOYED_API_BASE = "https://neural-ai-api.onrender.com"
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
   (typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname) ? DEPLOYED_API_BASE : LOCAL_API_BASE)
+const ANALYSIS_REFRESH_MS = 1400
+const ANALYSIS_TIMEOUT_MS = 12000
+const MAX_ANALYSIS_FRAME_SIZE = 720
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
@@ -46,6 +53,7 @@ export default function Page() {
 
   const currentDetections = useRef<Detection[]>([])
   const renderBoxes = useRef<Detection[]>([])
+  const analysisImageSize = useRef<{ width: number; height: number } | null>(null)
   const requestInFlight = useRef(false)
 
   const [detections, setDetections] = useState<Detection[]>([])
@@ -76,8 +84,9 @@ export default function Page() {
 
     const canvas = captureCanvasRef.current ?? document.createElement("canvas")
     captureCanvasRef.current = canvas
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
+    const scale = Math.min(1, MAX_ANALYSIS_FRAME_SIZE / Math.max(video.videoWidth, video.videoHeight))
+    canvas.width = Math.round(video.videoWidth * scale)
+    canvas.height = Math.round(video.videoHeight * scale)
 
     const ctx = canvas.getContext("2d")
     if (!ctx) return Promise.resolve<Blob | null>(null)
@@ -85,7 +94,7 @@ export default function Page() {
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
 
     return new Promise<Blob | null>((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.82)
+      canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.72)
     })
   }, [])
 
@@ -97,6 +106,8 @@ export default function Page() {
 
     requestInFlight.current = true
     setIsAnalyzing(true)
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), ANALYSIS_TIMEOUT_MS)
 
     try {
       const formData = new FormData()
@@ -105,6 +116,8 @@ export default function Page() {
       const response = await fetch(`${API_BASE}/api/analyze`, {
         method: "POST",
         body: formData,
+        cache: "no-store",
+        signal: controller.signal,
       })
 
       if (!response.ok) {
@@ -118,6 +131,7 @@ export default function Page() {
       currentDetections.current = boxes
       if (!boxes.length) renderBoxes.current = []
       if (!renderBoxes.current.length) renderBoxes.current = boxes
+      analysisImageSize.current = result.image ?? null
 
       setDetections(boxes)
       setScore(result.score)
@@ -128,6 +142,7 @@ export default function Page() {
       setAnalysisError(error instanceof Error ? error.message : "Unable to analyze frame")
       currentDetections.current = []
       renderBoxes.current = []
+      analysisImageSize.current = null
       setDetections([])
       setScore({
         overall: 0,
@@ -138,6 +153,7 @@ export default function Page() {
       })
       setFitContext(typeof window !== "undefined" && window.location.hostname === "localhost" ? "Start the backend on port 3001" : "Fitza service unavailable")
     } finally {
+      window.clearTimeout(timeout)
       requestInFlight.current = false
       setIsAnalyzing(false)
     }
@@ -153,8 +169,8 @@ export default function Page() {
 
     const displayWidth = video.clientWidth || window.innerWidth
     const displayHeight = video.clientHeight || window.innerHeight
-    const videoWidth = video.videoWidth || displayWidth
-    const videoHeight = video.videoHeight || displayHeight
+    const videoWidth = analysisImageSize.current?.width || video.videoWidth || displayWidth
+    const videoHeight = analysisImageSize.current?.height || video.videoHeight || displayHeight
 
     canvas.width = displayWidth
     canvas.height = displayHeight
@@ -220,11 +236,18 @@ export default function Page() {
   useEffect(() => {
     if (!entered) return
 
-    const firstFrame = window.setTimeout(analyzeFrame, 700)
-    const interval = window.setInterval(analyzeFrame, 3500)
+    let cancelled = false
+    let timer: number
+
+    const runAnalysisLoop = async () => {
+      await analyzeFrame()
+      if (!cancelled) timer = window.setTimeout(runAnalysisLoop, ANALYSIS_REFRESH_MS)
+    }
+
+    timer = window.setTimeout(runAnalysisLoop, 500)
     return () => {
-      window.clearTimeout(firstFrame)
-      clearInterval(interval)
+      cancelled = true
+      window.clearTimeout(timer)
     }
   }, [entered, analyzeFrame])
 
