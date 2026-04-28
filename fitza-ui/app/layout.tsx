@@ -17,9 +17,9 @@ export const metadata: Metadata = {
   title: "Fitza AI",
   description: "Outfit detection, scoring, and styling recommendations.",
   icons: {
-    icon: "/icon.png",
-    shortcut: "/icon.png",
-    apple: "/icon.png",
+    icon: "/icon.jpeg",
+    shortcut: "/icon.jpeg",
+    apple: "/icon.jpeg",
   },
 };
 
