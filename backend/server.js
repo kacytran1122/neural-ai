@@ -101,6 +101,8 @@ function publicUser(user) {
   return {
     id: user.id,
     name: user.name,
+    role: user.role || "",
+    location: user.location || "",
     email: user.email,
   };
 }
@@ -148,6 +150,8 @@ app.get("/api/health", (req, res) => {
 
 app.post("/api/auth/signup", (req, res) => {
   const name = String(req.body.name || "").trim();
+  const role = String(req.body.role || "").trim();
+  const location = String(req.body.location || "").trim();
   const email = normalizeEmail(req.body.email);
   const password = String(req.body.password || "");
 
@@ -164,6 +168,8 @@ app.post("/api/auth/signup", (req, res) => {
   const user = {
     id: crypto.randomUUID(),
     name,
+    role,
+    location,
     email,
     salt,
     passwordHash: hash,

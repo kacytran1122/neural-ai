@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { HelpCircle, LogOut, ScanLine, Sparkles, UserRound } from "lucide-react"
+import { CheckCircle2, HelpCircle, LogOut, Sparkles, UserRound, XCircle } from "lucide-react"
 
 type Detection = {
   label: string
@@ -34,6 +34,8 @@ type UserSession = {
   user: {
     id: string
     name: string
+    role?: string
+    location?: string
     email: string
   }
 }
@@ -59,8 +61,8 @@ export default function Page() {
     compatibility: 0,
     verdict: "Scanning",
   })
-  const [fitContext, setFitContext] = useState("Point camera at one person")
-  const [recommendation, setRecommendation] = useState("Point the camera at one full person so Fitza can analyze the outfit.")
+  const [fitContext, setFitContext] = useState("Position one person in frame")
+  const [recommendation, setRecommendation] = useState("Position one full outfit in view so Fitza can complete a detailed analysis.")
   const [showRecommendation, setShowRecommendation] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [analysisError, setAnalysisError] = useState("")
@@ -71,8 +73,11 @@ export default function Page() {
   const [showAuth, setShowAuth] = useState(false)
   const [authMode, setAuthMode] = useState<"login" | "signup">("login")
   const [authName, setAuthName] = useState("")
+  const [authRole, setAuthRole] = useState("Personal styling")
+  const [authLocation, setAuthLocation] = useState("")
   const [authEmail, setAuthEmail] = useState("")
   const [authPassword, setAuthPassword] = useState("")
+  const [authConfirmPassword, setAuthConfirmPassword] = useState("")
   const [authError, setAuthError] = useState("")
   const [authLoading, setAuthLoading] = useState(false)
 
@@ -111,6 +116,25 @@ export default function Page() {
   const submitAuth = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setAuthError("")
+
+    const passwordRequirements = [
+      authPassword.length >= 8,
+      /[a-z]/.test(authPassword),
+      /[A-Z]/.test(authPassword),
+      /\d/.test(authPassword),
+      /[^A-Za-z0-9]/.test(authPassword),
+    ]
+
+    if (authMode === "signup" && passwordRequirements.some((requirement) => !requirement)) {
+      setAuthError("Please meet all password requirements")
+      return
+    }
+
+    if (authMode === "signup" && authPassword !== authConfirmPassword) {
+      setAuthError("Passwords do not match")
+      return
+    }
+
     setAuthLoading(true)
 
     try {
@@ -119,6 +143,8 @@ export default function Page() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: authName,
+          role: authRole,
+          location: authLocation,
           email: authEmail,
           password: authPassword,
         }),
@@ -129,6 +155,7 @@ export default function Page() {
 
       saveSession(data as UserSession)
       setAuthPassword("")
+      setAuthConfirmPassword("")
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Authentication failed")
     } finally {
@@ -317,94 +344,206 @@ export default function Page() {
     return () => observer.disconnect()
   }, [])
 
+  const passwordRequirements = [
+    ["At least 8 characters", authPassword.length >= 8],
+    ["One lowercase letter", /[a-z]/.test(authPassword)],
+    ["One uppercase letter", /[A-Z]/.test(authPassword)],
+    ["One number", /\d/.test(authPassword)],
+    ["One special character", /[^A-Za-z0-9]/.test(authPassword)],
+  ] as const
+
   if (showAuth && !session) {
     return (
-      <div className="relative min-h-screen w-screen overflow-hidden bg-black text-white">
+      <div className="relative min-h-screen w-screen overflow-y-auto bg-black text-slate-950">
         <video autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover">
           <source src="/fashion.mp4" type="video/mp4" />
         </video>
-        <div className="absolute inset-0 bg-black/65" />
+        <div className="absolute inset-0 bg-black/55" />
 
         <div className="relative z-10 flex min-h-screen items-center justify-center px-5 py-10">
-          <div className="w-full max-w-md rounded-lg border border-white/15 bg-black/65 p-6 backdrop-blur">
-            <div className="mb-6">
-              <h1 className="text-2xl font-semibold">FITZA AI</h1>
-              <p className="mt-2 text-sm text-white/65">Sign in to start the one-person outfit detector.</p>
-            </div>
+          <div className={`w-full rounded-lg bg-white p-7 shadow-2xl md:p-10 ${authMode === "signup" ? "max-w-3xl" : "max-w-lg"}`}>
+            {authMode === "login" ? (
+              <>
+                <div className="mb-9">
+                  <p className="mb-4 text-sm font-bold uppercase text-sky-700">Welcome back</p>
+                  <h1 className="mb-4 text-4xl font-bold leading-tight">Login to Fitza</h1>
+                  <p className="text-base text-slate-600">Continue building outfits with more clarity and confidence.</p>
+                </div>
 
-            <div className="mb-5 grid grid-cols-2 rounded-full bg-white/10 p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("login")
-                  setAuthError("")
-                }}
-                className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-                  authMode === "login" ? "bg-white text-black" : "text-white/70"
-                }`}
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("signup")
-                  setAuthError("")
-                }}
-                className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-                  authMode === "signup" ? "bg-white text-black" : "text-white/70"
-                }`}
-              >
-                Sign up
-              </button>
-            </div>
+                <form onSubmit={submitAuth} className="space-y-7">
+                  <label className="block text-sm font-bold">
+                    <span className="mb-3 block">Email</span>
+                    <input
+                      type="email"
+                      value={authEmail}
+                      onChange={(event) => setAuthEmail(event.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+                      placeholder="you@example.com"
+                      required
+                    />
+                  </label>
 
-            <form onSubmit={submitAuth} className="space-y-4">
-              {authMode === "signup" && (
-                <label className="block text-sm">
-                  <span className="mb-2 block text-white/70">Name</span>
-                  <input
-                    value={authName}
-                    onChange={(event) => setAuthName(event.target.value)}
-                    className="w-full rounded-lg border border-white/15 bg-white/10 px-4 py-3 text-white outline-none transition placeholder:text-white/35 focus:border-sky-300"
-                    placeholder="Your name"
-                  />
-                </label>
-              )}
+                  <label className="block text-sm font-bold">
+                    <span className="mb-3 block">Password</span>
+                    <input
+                      type="password"
+                      value={authPassword}
+                      onChange={(event) => setAuthPassword(event.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+                      placeholder="Enter your password"
+                      required
+                    />
+                  </label>
 
-              <label className="block text-sm">
-                <span className="mb-2 block text-white/70">Email</span>
-                <input
-                  type="email"
-                  value={authEmail}
-                  onChange={(event) => setAuthEmail(event.target.value)}
-                  className="w-full rounded-lg border border-white/15 bg-white/10 px-4 py-3 text-white outline-none transition placeholder:text-white/35 focus:border-sky-300"
-                  placeholder="you@example.com"
-                />
-              </label>
+                  <p className="text-right text-sm font-semibold text-slate-500">Password reset coming soon</p>
 
-              <label className="block text-sm">
-                <span className="mb-2 block text-white/70">Password</span>
-                <input
-                  type="password"
-                  value={authPassword}
-                  onChange={(event) => setAuthPassword(event.target.value)}
-                  className="w-full rounded-lg border border-white/15 bg-white/10 px-4 py-3 text-white outline-none transition placeholder:text-white/35 focus:border-sky-300"
-                  placeholder="At least 6 characters"
-                />
-              </label>
+                  {authError && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{authError}</p>}
 
-              {authError && <p className="rounded-lg bg-red-500/15 px-4 py-3 text-sm text-red-100">{authError}</p>}
+                  <button
+                    type="submit"
+                    disabled={authLoading}
+                    className="w-full rounded-lg bg-sky-500 px-5 py-4 text-lg font-semibold text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-slate-300"
+                  >
+                    {authLoading ? "Please wait..." : "Login"}
+                  </button>
+                </form>
 
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-sky-400 px-5 py-3 font-semibold text-black transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <UserRound size={18} />
-                {authLoading ? "Please wait..." : authMode === "login" ? "Login" : "Create account"}
-              </button>
-            </form>
+                <p className="mt-8 text-center text-base text-slate-700">
+                  New to Fitza?{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("signup")
+                      setAuthError("")
+                    }}
+                    className="font-bold text-sky-700 transition hover:text-sky-500"
+                  >
+                    Create an account
+                  </button>
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="mb-9">
+                  <p className="mb-4 text-sm font-bold uppercase text-sky-700">Create your account</p>
+                  <h1 className="mb-4 text-4xl font-bold leading-tight">Start styling with Fitza</h1>
+                  <p className="text-base text-slate-600">Save your outfit checks and get clearer feedback whenever you need it.</p>
+                </div>
+
+                <form onSubmit={submitAuth} className="space-y-7">
+                  <div className="grid gap-6 md:grid-cols-2">
+                    <label className="block text-sm font-bold">
+                      <span className="mb-3 block">Full name</span>
+                      <input
+                        value={authName}
+                        onChange={(event) => setAuthName(event.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+                        placeholder="Avery Johnson"
+                        required
+                      />
+                    </label>
+
+                    <label className="block text-sm font-bold">
+                      <span className="mb-3 block">Role</span>
+                      <select
+                        value={authRole}
+                        onChange={(event) => setAuthRole(event.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-5 py-4 text-lg outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+                      >
+                        <option>Personal styling</option>
+                        <option>Fashion shopper</option>
+                        <option>Stylist</option>
+                        <option>Retail team</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="block text-sm font-bold">
+                    <span className="mb-3 block">Email</span>
+                    <input
+                      type="email"
+                      value={authEmail}
+                      onChange={(event) => setAuthEmail(event.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+                      placeholder="you@example.com"
+                      required
+                    />
+                  </label>
+
+                  <label className="block text-sm font-bold">
+                    <span className="mb-3 block">Location</span>
+                    <input
+                      value={authLocation}
+                      onChange={(event) => setAuthLocation(event.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+                      placeholder="Austin, TX"
+                    />
+                  </label>
+
+                  <div className="grid gap-6 md:grid-cols-2">
+                    <label className="block text-sm font-bold">
+                      <span className="mb-3 block">Password</span>
+                      <input
+                        type="password"
+                        value={authPassword}
+                        onChange={(event) => setAuthPassword(event.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+                        placeholder="Create a password"
+                        required
+                      />
+                    </label>
+
+                    <label className="block text-sm font-bold">
+                      <span className="mb-3 block">Confirm password</span>
+                      <input
+                        type="password"
+                        value={authConfirmPassword}
+                        onChange={(event) => setAuthConfirmPassword(event.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+                        placeholder="Repeat password"
+                        required
+                      />
+                    </label>
+                  </div>
+
+                  <div className="rounded-lg border border-sky-200 bg-sky-50 p-5">
+                    <p className="mb-4 text-sm font-bold uppercase text-slate-900">Password requirements</p>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {passwordRequirements.map(([label, met]) => (
+                        <div key={label} className={`flex items-center gap-3 text-sm font-bold ${met ? "text-emerald-700" : "text-rose-600"}`}>
+                          {met ? <CheckCircle2 size={20} /> : <XCircle size={20} />}
+                          <span>{label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {authError && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{authError}</p>}
+
+                  <button
+                    type="submit"
+                    disabled={authLoading}
+                    className="w-full rounded-lg bg-sky-500 px-5 py-4 text-lg font-semibold text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-slate-300"
+                  >
+                    {authLoading ? "Please wait..." : "Create account"}
+                  </button>
+                </form>
+
+                <p className="mt-8 text-center text-base text-slate-700">
+                  Already have an account?{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("login")
+                      setAuthError("")
+                    }}
+                    className="font-bold text-sky-700 transition hover:text-sky-500"
+                  >
+                    Login
+                  </button>
+                </p>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -456,12 +595,16 @@ export default function Page() {
         <div className="relative z-10 h-full snap-y snap-mandatory overflow-y-scroll">
           <div ref={homeRef} data-section="home" className="flex h-screen snap-start items-center px-6 md:px-16">
             <div className="max-w-3xl">
-              <h1 className="mb-6 text-4xl font-bold leading-tight md:text-6xl">
-                Detect the outfit. Score the harmony.
+              <h1 className="mb-6 text-3xl font-bold leading-tight md:text-5xl lg:text-6xl">
+                <span className="hero-title-animate">
+                  Know Your Best Look
+                  <br />
+                  Before You Walk Out
+                </span>
               </h1>
 
               <p className="mb-8 max-w-xl text-base text-white/75 md:text-lg">
-                Point your camera at one person and Fitza checks color harmony, item compatibility, and overall outfit balance.
+                Fitza helps you feel confident in what you wear by giving quick, clear feedback on your outfit before the moment matters.
               </p>
 
               <button
@@ -475,50 +618,57 @@ export default function Page() {
                 }}
                 className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
               >
-                <ScanLine size={18} />
-                Start detection
+                Try Fitza
               </button>
             </div>
           </div>
 
           <div ref={featuresRef} data-section="features" className="flex min-h-screen snap-start items-center px-6 md:px-16">
             <div className="w-full max-w-6xl">
-              <h1 className="mb-6 text-4xl font-bold md:text-6xl">How Fitza AI Thinks</h1>
+              <h1 className="mb-6 text-4xl font-bold md:text-6xl">How Fitza AI Works</h1>
 
               <p className="mb-14 max-w-2xl text-white/70">
-                A fashion intelligence loop that detects a full outfit, evaluates color harmony, and scores item compatibility.
+                A streamlined fashion intelligence workflow that identifies a complete look, evaluates visual harmony, and produces a clear style assessment.
               </p>
 
-              <div className="grid gap-5 md:grid-cols-5">
-                {[
-                  ["Capture", "Open the camera."],
-                  ["Detect", "Find the person and clothing regions."],
-                  ["Analyze", "Read colors and outfit balance."],
-                  ["Score", "Show a clear outfit rating."],
-                  ["Recommend", "Reveal advice when asked."],
-                ].map(([title, desc]) => (
-                  <div key={title} className="rounded-lg border border-white/15 bg-black/25 p-5 backdrop-blur">
-                    <h2 className="mb-2 text-lg font-semibold text-sky-300">{title}</h2>
-                    <p className="text-sm text-white/70">{desc}</p>
-                  </div>
-                ))}
+              <div className="relative mt-12 max-w-3xl">
+                <div className="absolute bottom-0 left-5 top-0 w-px bg-white/20" />
+                <div className="relative grid gap-8">
+                  {[
+                    ["Capture", "Activates the camera for a focused outfit scan."],
+                    ["Detect", "Identifies the person and key clothing regions."],
+                    ["Analyze", "Evaluates color relationships and visual balance."],
+                    ["Score", "Generates an easy-to-read outfit rating."],
+                    ["Recommend", "Provides practical styling guidance on demand."],
+                  ].map(([title, desc], index) => (
+                    <div key={title} className="relative flex gap-5 pl-14">
+                      <div className="absolute left-0 top-0 grid h-10 w-10 place-items-center rounded-full border border-sky-300/60 bg-black/70 text-sm font-semibold text-sky-200 backdrop-blur">
+                        {String(index + 1).padStart(2, "0")}
+                      </div>
+                      <div>
+                        <h2 className="mb-2 text-lg font-semibold text-sky-300">{title}</h2>
+                        <p className="max-w-xs text-sm leading-6 text-white/70">{desc}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
 
           <div ref={impactRef} data-section="impact" className="flex min-h-screen snap-start items-center px-6 md:px-16">
             <div className="w-full max-w-6xl">
-              <h1 className="mb-6 text-4xl font-bold md:text-6xl">From uncertainty to confidence</h1>
+              <h1 className="mb-6 text-4xl font-bold md:text-6xl">Feel Confident in Every Look</h1>
 
               <p className="mb-14 max-w-2xl text-white/70">
-                Fitza AI turns a quick camera scan into a practical score and a styling next step.
+                Fitza AI helps you understand what feels polished, balanced, and ready to wear before you step out.
               </p>
 
               <div className="grid gap-6 md:grid-cols-3">
                 {[
-                  ["Full Outfit Detection", "Focus on one person instead of classifying a single item."],
-                  ["Harmony Score", "Judge whether the outfit colors work together."],
-                  ["Compatibility Score", "Estimate how well the pieces belong in the same look."],
+                  ["Dress With Clarity", "See whether your outfit feels coordinated, balanced, and put together."],
+                  ["Save Time Choosing", "Get quick feedback when you are deciding between looks or finishing an outfit."],
+                  ["Shop More Intentionally", "Understand what works with your style before adding new pieces to your wardrobe."],
                 ].map(([title, desc]) => (
                   <div key={title} className="rounded-lg bg-white/10 p-6 backdrop-blur">
                     <h2 className="mb-2 text-lg font-semibold">{title}</h2>
@@ -551,11 +701,11 @@ export default function Page() {
 
         <div className="flex flex-wrap gap-2">
           <span className="rounded-full bg-white/12 px-3 py-1 text-sm">
-            {detections.length === 1 ? "One person locked" : "Waiting for one person"}
+            {detections.length === 1 ? "One person detected" : "Waiting for one person"}
           </span>
         </div>
         <p className="mt-3 text-xs text-white/60">
-          {isAnalyzing ? "Analyzing live frame..." : analysisError || "Live ML scan refreshes every few seconds."}
+          {isAnalyzing ? "Analyzing live frame..." : analysisError || "Live analysis refreshes every few seconds."}
         </p>
       </section>
 
