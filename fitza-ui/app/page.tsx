@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { CheckCircle2, HelpCircle, LogOut, Sparkles, UserRound, XCircle } from "lucide-react"
+import { HelpCircle, Sparkles } from "lucide-react"
 
 type Detection = {
   label: string
@@ -28,17 +28,6 @@ type AnalyzeResponse = {
   score: OutfitScore
   fitContext: string
   recommendation: string
-}
-
-type UserSession = {
-  token: string
-  user: {
-    id: string
-    name: string
-    role?: string
-    location?: string
-    email: string
-  }
 }
 
 const tabs = ["home", "features", "impact"] as const
@@ -75,99 +64,10 @@ export default function Page() {
 
   const [entered, setEntered] = useState(false)
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
-  const [session, setSession] = useState<UserSession | null>(null)
-  const [showAuth, setShowAuth] = useState(false)
-  const [authMode, setAuthMode] = useState<"login" | "signup">("login")
-  const [authName, setAuthName] = useState("")
-  const [authRole, setAuthRole] = useState("Personal styling")
-  const [authLocation, setAuthLocation] = useState("")
-  const [authEmail, setAuthEmail] = useState("")
-  const [authPassword, setAuthPassword] = useState("")
-  const [authConfirmPassword, setAuthConfirmPassword] = useState("")
-  const [authError, setAuthError] = useState("")
-  const [authLoading, setAuthLoading] = useState(false)
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
   const impactRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const saved = window.localStorage.getItem("fitza_session")
-    if (!saved) return
-
-    try {
-      setSession(JSON.parse(saved) as UserSession)
-    } catch {
-      window.localStorage.removeItem("fitza_session")
-    }
-  }, [])
-
-  const saveSession = (nextSession: UserSession) => {
-    window.localStorage.setItem("fitza_session", JSON.stringify(nextSession))
-    setSession(nextSession)
-    setShowAuth(false)
-    setEntered(true)
-  }
-
-  const logout = () => {
-    window.localStorage.removeItem("fitza_session")
-    setSession(null)
-    setEntered(false)
-    setShowAuth(false)
-    currentDetections.current = []
-    renderBoxes.current = []
-    setDetections([])
-  }
-
-  const submitAuth = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setAuthError("")
-
-    const passwordRequirements = [
-      authPassword.length >= 8,
-      /[a-z]/.test(authPassword),
-      /[A-Z]/.test(authPassword),
-      /\d/.test(authPassword),
-      /[^A-Za-z0-9]/.test(authPassword),
-    ]
-
-    if (authMode === "signup" && passwordRequirements.some((requirement) => !requirement)) {
-      setAuthError("Please meet all password requirements")
-      return
-    }
-
-    if (authMode === "signup" && authPassword !== authConfirmPassword) {
-      setAuthError("Passwords do not match")
-      return
-    }
-
-    setAuthLoading(true)
-
-    try {
-      const response = await fetch(`${API_BASE}/api/auth/${authMode}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: authName,
-          role: authRole,
-          location: authLocation,
-          email: authEmail,
-          password: authPassword,
-        }),
-      })
-
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.error || "Authentication failed")
-
-      saveSession(data as UserSession)
-      setAuthPassword("")
-      setAuthConfirmPassword("")
-    } catch (error) {
-      setAuthError(error instanceof Error ? error.message : "Authentication failed")
-    } finally {
-      setAuthLoading(false)
-    }
-  }
 
   const captureFrame = useCallback(() => {
     const video = videoRef.current
@@ -203,7 +103,6 @@ export default function Page() {
 
       const response = await fetch(`${API_BASE}/api/analyze`, {
         method: "POST",
-        headers: session ? { Authorization: `Bearer ${session.token}` } : undefined,
         body: formData,
       })
 
@@ -226,7 +125,6 @@ export default function Page() {
       setAnalysisError("")
     } catch (error) {
       setAnalysisError(error instanceof Error ? error.message : "Unable to analyze frame")
-      if (error instanceof Error && error.message.toLowerCase().includes("log in")) logout()
       currentDetections.current = []
       renderBoxes.current = []
       setDetections([])
@@ -242,7 +140,7 @@ export default function Page() {
       requestInFlight.current = false
       setIsAnalyzing(false)
     }
-  }, [captureFrame, session])
+  }, [captureFrame])
 
   const drawDetections = useCallback(() => {
     const video = videoRef.current
@@ -367,212 +265,6 @@ export default function Page() {
     return () => observer.disconnect()
   }, [])
 
-  const passwordRequirements = [
-    ["At least 8 characters", authPassword.length >= 8],
-    ["One lowercase letter", /[a-z]/.test(authPassword)],
-    ["One uppercase letter", /[A-Z]/.test(authPassword)],
-    ["One number", /\d/.test(authPassword)],
-    ["One special character", /[^A-Za-z0-9]/.test(authPassword)],
-  ] as const
-
-  if (showAuth && !session) {
-    return (
-      <div className="relative min-h-screen w-screen overflow-y-auto bg-black text-slate-950">
-        <video autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover">
-          <source src="/fashion.mp4" type="video/mp4" />
-        </video>
-        <div className="absolute inset-0 bg-black/55" />
-
-        <div className="relative z-10 flex min-h-screen items-center justify-center px-5 py-10">
-          <div className={`w-full rounded-lg bg-white p-7 shadow-2xl md:p-10 ${authMode === "signup" ? "max-w-3xl" : "max-w-lg"}`}>
-            {authMode === "login" ? (
-              <>
-                <div className="mb-9">
-                  <p className="mb-4 text-sm font-bold uppercase text-sky-700">Welcome back</p>
-                  <h1 className="mb-4 text-4xl font-bold leading-tight">Login to Fitza</h1>
-                  <p className="text-base text-slate-600">Continue building outfits with more clarity and confidence.</p>
-                </div>
-
-                <form onSubmit={submitAuth} className="space-y-7">
-                  <label className="block text-sm font-bold">
-                    <span className="mb-3 block">Email</span>
-                    <input
-                      type="email"
-                      value={authEmail}
-                      onChange={(event) => setAuthEmail(event.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-                      placeholder="you@example.com"
-                      required
-                    />
-                  </label>
-
-                  <label className="block text-sm font-bold">
-                    <span className="mb-3 block">Password</span>
-                    <input
-                      type="password"
-                      value={authPassword}
-                      onChange={(event) => setAuthPassword(event.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-                      placeholder="Enter your password"
-                      required
-                    />
-                  </label>
-
-                  <p className="text-right text-sm font-semibold text-slate-500">Password reset coming soon</p>
-
-                  {authError && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{authError}</p>}
-
-                  <button
-                    type="submit"
-                    disabled={authLoading}
-                    className="w-full rounded-lg bg-sky-500 px-5 py-4 text-lg font-semibold text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-slate-300"
-                  >
-                    {authLoading ? "Please wait..." : "Login"}
-                  </button>
-                </form>
-
-                <p className="mt-8 text-center text-base text-slate-700">
-                  New to Fitza?{" "}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode("signup")
-                      setAuthError("")
-                    }}
-                    className="font-bold text-sky-700 transition hover:text-sky-500"
-                  >
-                    Create an account
-                  </button>
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="mb-9">
-                  <p className="mb-4 text-sm font-bold uppercase text-sky-700">Create your account</p>
-                  <h1 className="mb-4 text-4xl font-bold leading-tight">Start styling with Fitza</h1>
-                  <p className="text-base text-slate-600">Save your outfit checks and get clearer feedback whenever you need it.</p>
-                </div>
-
-                <form onSubmit={submitAuth} className="space-y-7">
-                  <div className="grid gap-6 md:grid-cols-2">
-                    <label className="block text-sm font-bold">
-                      <span className="mb-3 block">Full name</span>
-                      <input
-                        value={authName}
-                        onChange={(event) => setAuthName(event.target.value)}
-                        className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-                        placeholder="Avery Johnson"
-                        required
-                      />
-                    </label>
-
-                    <label className="block text-sm font-bold">
-                      <span className="mb-3 block">Role</span>
-                      <select
-                        value={authRole}
-                        onChange={(event) => setAuthRole(event.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-5 py-4 text-lg outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-                      >
-                        <option>Personal styling</option>
-                        <option>Fashion shopper</option>
-                        <option>Stylist</option>
-                        <option>Retail team</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <label className="block text-sm font-bold">
-                    <span className="mb-3 block">Email</span>
-                    <input
-                      type="email"
-                      value={authEmail}
-                      onChange={(event) => setAuthEmail(event.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-                      placeholder="you@example.com"
-                      required
-                    />
-                  </label>
-
-                  <label className="block text-sm font-bold">
-                    <span className="mb-3 block">Location</span>
-                    <input
-                      value={authLocation}
-                      onChange={(event) => setAuthLocation(event.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-                      placeholder="Austin, TX"
-                    />
-                  </label>
-
-                  <div className="grid gap-6 md:grid-cols-2">
-                    <label className="block text-sm font-bold">
-                      <span className="mb-3 block">Password</span>
-                      <input
-                        type="password"
-                        value={authPassword}
-                        onChange={(event) => setAuthPassword(event.target.value)}
-                        className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-                        placeholder="Create a password"
-                        required
-                      />
-                    </label>
-
-                    <label className="block text-sm font-bold">
-                      <span className="mb-3 block">Confirm password</span>
-                      <input
-                        type="password"
-                        value={authConfirmPassword}
-                        onChange={(event) => setAuthConfirmPassword(event.target.value)}
-                        className="w-full rounded-lg border border-slate-300 px-5 py-4 text-lg outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-                        placeholder="Repeat password"
-                        required
-                      />
-                    </label>
-                  </div>
-
-                  <div className="rounded-lg border border-sky-200 bg-sky-50 p-5">
-                    <p className="mb-4 text-sm font-bold uppercase text-slate-900">Password requirements</p>
-                    <div className="grid gap-3 md:grid-cols-2">
-                      {passwordRequirements.map(([label, met]) => (
-                        <div key={label} className={`flex items-center gap-3 text-sm font-bold ${met ? "text-emerald-700" : "text-rose-600"}`}>
-                          {met ? <CheckCircle2 size={20} /> : <XCircle size={20} />}
-                          <span>{label}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {authError && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{authError}</p>}
-
-                  <button
-                    type="submit"
-                    disabled={authLoading}
-                    className="w-full rounded-lg bg-sky-500 px-5 py-4 text-lg font-semibold text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-slate-300"
-                  >
-                    {authLoading ? "Please wait..." : "Create account"}
-                  </button>
-                </form>
-
-                <p className="mt-8 text-center text-base text-slate-700">
-                  Already have an account?{" "}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode("login")
-                      setAuthError("")
-                    }}
-                    className="font-bold text-sky-700 transition hover:text-sky-500"
-                  >
-                    Login
-                  </button>
-                </p>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   if (!entered) {
     return (
       <div className="relative h-screen w-screen overflow-hidden text-white">
@@ -602,16 +294,6 @@ export default function Page() {
                 </button>
               ))}
             </div>
-            {session && (
-              <button
-                type="button"
-                onClick={logout}
-                className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm text-white/80 transition hover:bg-white/20"
-              >
-                <LogOut size={16} />
-                Logout
-              </button>
-            )}
           </div>
         </div>
 
@@ -712,9 +394,8 @@ export default function Page() {
           <div>
             <p className="text-xs uppercase text-sky-300">Live styling</p>
             <h2 className="text-lg font-semibold">Live Outfit Check</h2>
-            <p className="text-xs text-white/55">{session?.user.name}</p>
           </div>
-          <UserRound className="text-sky-300" size={24} />
+          <Sparkles className="text-sky-300" size={24} />
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -726,16 +407,6 @@ export default function Page() {
           {isAnalyzing ? "Analyzing live frame..." : analysisError || "Live analysis refreshes every few seconds."}
         </p>
       </section>
-
-      <button
-        type="button"
-        onClick={logout}
-        aria-label="Logout"
-        title="Logout"
-        className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur transition hover:bg-black/70 md:right-6 md:top-6"
-      >
-        <LogOut size={20} />
-      </button>
 
       <section className="absolute bottom-5 left-4 right-4 rounded-lg border border-white/15 bg-black/65 p-4 backdrop-blur md:bottom-8 md:left-auto md:right-8 md:w-96">
         <div className="mb-4 flex items-start justify-between gap-4">
