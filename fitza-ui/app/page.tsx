@@ -30,7 +30,7 @@ type AnalyzeResponse = {
   recommendation: string
 }
 
-const tabs = ["home", "features", "impact"] as const
+const tabs = ["home", "features", "impact", "about"] as const
 const LOCAL_API_BASE = "http://localhost:3001"
 const DEPLOYED_API_BASE = "https://neural-ai-api.onrender.com"
 const API_BASE =
@@ -68,6 +68,7 @@ export default function Page() {
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
   const impactRef = useRef<HTMLDivElement>(null)
+  const aboutRef = useRef<HTMLDivElement>(null)
 
   const captureFrame = useCallback(() => {
     const video = videoRef.current
@@ -244,6 +245,7 @@ export default function Page() {
       { id: "home", ref: homeRef },
       { id: "features", ref: featuresRef },
       { id: "impact", ref: impactRef },
+      { id: "about", ref: aboutRef },
     ]
 
     const observer = new IntersectionObserver(
@@ -251,7 +253,7 @@ export default function Page() {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
             const id = entry.target.getAttribute("data-section")
-            if (id === "home" || id === "features" || id === "impact") setActiveTab(id)
+            if (id === "home" || id === "features" || id === "impact" || id === "about") setActiveTab(id)
           }
         })
       },
@@ -283,7 +285,7 @@ export default function Page() {
                 <button
                   key={tab}
                   onClick={() => {
-                    const map = { home: homeRef, features: featuresRef, impact: impactRef }
+                    const map = { home: homeRef, features: featuresRef, impact: impactRef, about: aboutRef }
                     map[tab].current?.scrollIntoView({ behavior: "smooth" })
                   }}
                   className={`border-b-2 pb-2 capitalize transition ${
@@ -373,6 +375,29 @@ export default function Page() {
                   <div key={title} className="rounded-lg bg-white/10 p-6 backdrop-blur">
                     <h2 className="mb-2 text-lg font-semibold">{title}</h2>
                     <p className="text-sm text-white/70">{desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div ref={aboutRef} data-section="about" className="flex min-h-screen snap-start items-center px-6 md:px-16">
+            <div className="w-full max-w-5xl">
+              <h1 className="mb-6 text-4xl font-bold md:text-6xl">From Class Project to B2C Product</h1>
+
+              <p className="mb-8 max-w-2xl text-base leading-7 text-white/75 md:text-lg">
+                Fitza started as a classroom idea: make outfit feedback faster, clearer, and easier to use. It has grown into a consumer-focused styling tool built for everyday decisions, from getting dressed in the morning to shopping with more intention.
+              </p>
+
+              <div className="grid gap-5 md:grid-cols-3">
+                {[
+                  ["Built From Real Needs", "We designed Fitza around the simple question people ask every day: does this outfit work?"],
+                  ["Made for Everyday Style", "The experience is quick, visual, and direct so users can get feedback without overthinking."],
+                  ["Growing With Customers", "Every scan helps shape a product that feels more useful, personal, and ready for real wardrobes."],
+                ].map(([title, desc]) => (
+                  <div key={title} className="rounded-lg border border-white/15 bg-black/25 p-6 backdrop-blur">
+                    <h2 className="mb-2 text-lg font-semibold text-sky-300">{title}</h2>
+                    <p className="text-sm leading-6 text-white/70">{desc}</p>
                   </div>
                 ))}
               </div>
