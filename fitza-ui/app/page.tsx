@@ -17,6 +17,7 @@ type OutfitScore = {
   overall: number
   colorHarmony: number
   compatibility: number
+  lighting: number
   verdict: string
 }
 
@@ -63,6 +64,7 @@ export default function Page() {
     overall: 0,
     colorHarmony: 0,
     compatibility: 0,
+    lighting: 0,
     verdict: "Scanning",
   })
   const [fitContext, setFitContext] = useState("Position one person in frame")
@@ -232,6 +234,7 @@ export default function Page() {
         overall: 0,
         colorHarmony: 0,
         compatibility: 0,
+        lighting: 0,
         verdict: "Analyzer offline",
       })
       setFitContext(typeof window !== "undefined" && window.location.hostname === "localhost" ? "Start the backend on port 3001" : "Fitza service unavailable")
@@ -318,8 +321,8 @@ export default function Page() {
   useEffect(() => {
     if (!entered) return
 
-    const firstFrame = window.setTimeout(analyzeFrame, 1000)
-    const interval = window.setInterval(analyzeFrame, 7000)
+    const firstFrame = window.setTimeout(analyzeFrame, 700)
+    const interval = window.setInterval(analyzeFrame, 3500)
     return () => {
       window.clearTimeout(firstFrame)
       clearInterval(interval)
@@ -756,9 +759,10 @@ export default function Page() {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-3 gap-3">
           <ScoreMeter label="Color harmony" value={score.colorHarmony} />
           <ScoreMeter label="Compatibility" value={score.compatibility} />
+          <ScoreMeter label="Lighting" value={score.lighting} />
         </div>
 
         {showRecommendation && (

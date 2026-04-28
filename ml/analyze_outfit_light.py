@@ -49,9 +49,22 @@ def dominant_color(region):
     return pixels[mask].mean(axis=0).astype(np.uint8)
 
 
+def center_person_box(width, height):
+    box_width = int(width * 0.62)
+    box_height = int(height * 0.86)
+    x1 = int((width - box_width) / 2)
+    y1 = int(height * 0.07)
+    return [float(x1), float(y1), float(x1 + box_width), float(y1 + box_height)]
+
+
 def estimate_person_box(image):
     width, height = image.size
-    arr = np.asarray(image.convert("RGB"), dtype=np.int16)
+    arr = np.asarray(image.convert("RGB"), dtype=np.float32)
+    gray = arr.mean(axis=2)
+    image_contrast = float(gray.std())
+
+    if image_contrast < 6:
+        return None, 0.0
 
     border = np.concatenate(
         [
@@ -64,30 +77,54 @@ def estimate_person_box(image):
     )
     background = np.median(border, axis=0)
     distance = np.linalg.norm(arr - background, axis=2)
+    channel_spread = arr.max(axis=2) - arr.min(axis=2)
 
-    threshold = max(32.0, float(np.percentile(distance, 72)))
-    mask = distance > threshold
+    threshold = max(24.0, float(np.percentile(distance, 62)))
+    mask = (distance > threshold) | (channel_spread > 42)
 
     yy, xx = np.where(mask)
     if len(xx) < width * height * 0.015:
-      return None
+        return center_person_box(width, height), 0.52
 
-    x1 = int(np.percentile(xx, 2))
-    x2 = int(np.percentile(xx, 98))
-    y1 = int(np.percentile(yy, 1))
-    y2 = int(np.percentile(yy, 99))
+    col_hits = mask.sum(axis=0)
+    row_hits = mask.sum(axis=1)
+    active_cols = np.where(col_hits > height * 0.018)[0]
+    active_rows = np.where(row_hits > width * 0.018)[0]
 
-    pad_x = int((x2 - x1) * 0.08)
-    pad_y = int((y2 - y1) * 0.06)
+    if len(active_cols) < width * 0.08 or len(active_rows) < height * 0.12:
+        return center_person_box(width, height), 0.54
+
+    x1 = int(active_cols.min())
+    x2 = int(active_cols.max())
+    y1 = int(active_rows.min())
+    y2 = int(active_rows.max())
+
+    pad_x = int((x2 - x1) * 0.12)
+    pad_y = int((y2 - y1) * 0.08)
     x1 = clamp(x1 - pad_x, 0, width - 1)
     x2 = clamp(x2 + pad_x, x1 + 1, width)
     y1 = clamp(y1 - pad_y, 0, height - 1)
     y2 = clamp(y2 + pad_y, y1 + 1, height)
 
     if (x2 - x1) < width * 0.12 or (y2 - y1) < height * 0.18:
-        return None
+        return center_person_box(width, height), 0.54
 
-    return [float(x1), float(y1), float(x2), float(y2)]
+    return [float(x1), float(y1), float(x2), float(y2)], 0.72
+
+
+def lighting_score(image):
+    arr = np.asarray(image.convert("RGB"), dtype=np.float32)
+    luminance = (0.2126 * arr[:, :, 0]) + (0.7152 * arr[:, :, 1]) + (0.0722 * arr[:, :, 2])
+    mean = float(luminance.mean())
+    contrast = float(luminance.std())
+    too_dark = float((luminance < 35).mean())
+    too_bright = float((luminance > 235).mean())
+
+    exposure = 1.0 - min(1.0, abs(mean - 135.0) / 135.0)
+    contrast_score = min(1.0, contrast / 62.0)
+    clipping_penalty = min(0.45, (too_dark + too_bright) * 0.9)
+    score = ((exposure * 0.62) + (contrast_score * 0.38) - clipping_penalty)
+    return clamp(score, 0.0, 1.0)
 
 
 def harmony_score(colors):
@@ -174,8 +211,10 @@ def verdict(overall):
     return "Needs balance"
 
 
-def recommendation(overall, harmony, compatibility):
+def recommendation(overall, harmony, compatibility, lighting):
     tips = []
+    if lighting < 68:
+        tips.append("Move into brighter, even lighting so Fitza can read the outfit more clearly.")
     if harmony < 74:
         tips.append("Repeat one color across the outfit so the look feels more connected.")
     if compatibility < 74:
@@ -190,7 +229,9 @@ def recommendation(overall, harmony, compatibility):
 def analyze(image_path):
     image = Image.open(image_path).convert("RGB")
     width, height = image.size
-    box = estimate_person_box(image)
+    lighting = lighting_score(image)
+    lighting_pct = int(round(lighting * 100))
+    box, confidence = estimate_person_box(image)
 
     if box is None:
         return {
@@ -198,7 +239,7 @@ def analyze(image_path):
             "personCount": 0,
             "image": {"width": width, "height": height},
             "detections": [],
-            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "verdict": "No person detected"},
+            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": lighting_pct, "verdict": "No person detected"},
             "fitContext": "No person detected",
             "recommendation": "Point the camera at one full person so Fitza can analyze the outfit.",
         }
@@ -208,7 +249,7 @@ def analyze(image_path):
     _, colors = item_regions(person_crop, box)
     harmony = harmony_score(colors)
     compatibility = compatibility_score(colors)
-    overall = int(round(((harmony * 0.45) + (compatibility * 0.55)) * 100))
+    overall = int(round(((harmony * 0.4) + (compatibility * 0.45) + (lighting * 0.15)) * 100))
     harmony_pct = int(round(harmony * 100))
     compatibility_pct = int(round(compatibility * 100))
 
@@ -219,7 +260,7 @@ def analyze(image_path):
         "detections": [
             {
                 "label": "person",
-                "confidence": 0.72,
+                "confidence": round(float(confidence), 2),
                 "x": x1,
                 "y": y1,
                 "w": x2 - x1,
@@ -231,10 +272,11 @@ def analyze(image_path):
             "overall": overall,
             "colorHarmony": harmony_pct,
             "compatibility": compatibility_pct,
+            "lighting": lighting_pct,
             "verdict": verdict(overall),
         },
         "fitContext": "Person detected",
-        "recommendation": recommendation(overall, harmony_pct, compatibility_pct),
+        "recommendation": recommendation(overall, harmony_pct, compatibility_pct, lighting_pct),
     }
 
 
