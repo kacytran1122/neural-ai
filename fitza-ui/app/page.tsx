@@ -382,22 +382,27 @@ export default function Page() {
           </div>
 
           <div ref={aboutRef} data-section="about" className="flex min-h-screen snap-start items-center px-6 md:px-16">
-            <div className="w-full max-w-5xl">
-              <h1 className="mb-6 text-4xl font-bold md:text-6xl">From Class Project to B2C Product</h1>
+            <div className="grid w-full max-w-6xl gap-10 md:grid-cols-[0.9fr_1.1fr] md:items-center">
+              <div>
+                <p className="mb-4 text-sm font-semibold uppercase text-sky-300">About Fitza</p>
+                <h1 className="mb-6 text-4xl font-bold md:text-6xl">From Class Project to B2C Product</h1>
+                <p className="max-w-xl text-base leading-7 text-white/75 md:text-lg">
+                  Fitza began as a student-built idea with a practical goal: help people answer one everyday question with more confidence.
+                </p>
+              </div>
 
-              <p className="mb-8 max-w-2xl text-base leading-7 text-white/75 md:text-lg">
-                Fitza started as a classroom idea: make outfit feedback faster, clearer, and easier to use. It has grown into a consumer-focused styling tool built for everyday decisions, from getting dressed in the morning to shopping with more intention.
-              </p>
+              <div className="relative pl-10">
+                <div className="absolute bottom-2 left-3 top-2 w-px bg-white/20" />
 
-              <div className="grid gap-5 md:grid-cols-3">
                 {[
-                  ["Built From Real Needs", "We designed Fitza around the simple question people ask every day: does this outfit work?"],
-                  ["Made for Everyday Style", "The experience is quick, visual, and direct so users can get feedback without overthinking."],
-                  ["Growing With Customers", "Every scan helps shape a product that feels more useful, personal, and ready for real wardrobes."],
+                  ["Classroom start", "A simple prototype for turning outfit feedback into something fast, visual, and easy to understand."],
+                  ["Real customer problem", "The idea grew around everyday moments: choosing an outfit, checking a look, or deciding what to buy next."],
+                  ["Consumer product vision", "Fitza is becoming a personal styling companion built for real wardrobes, real choices, and real confidence."],
                 ].map(([title, desc]) => (
-                  <div key={title} className="rounded-lg border border-white/15 bg-black/25 p-6 backdrop-blur">
-                    <h2 className="mb-2 text-lg font-semibold text-sky-300">{title}</h2>
-                    <p className="text-sm leading-6 text-white/70">{desc}</p>
+                  <div key={title} className="relative pb-9 last:pb-0">
+                    <div className="absolute -left-10 top-1 h-6 w-6 rounded-full border border-sky-300/70 bg-black shadow-[0_0_22px_rgba(56,189,248,0.35)]" />
+                    <h2 className="mb-2 text-xl font-semibold text-white">{title}</h2>
+                    <p className="max-w-2xl text-sm leading-6 text-white/70 md:text-base">{desc}</p>
                   </div>
                 ))}
               </div>
