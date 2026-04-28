@@ -41,7 +41,11 @@ type UserSession = {
 }
 
 const tabs = ["home", "features", "impact"] as const
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"
+const LOCAL_API_BASE = "http://localhost:3001"
+const DEPLOYED_API_BASE = "https://neural-ai-api.onrender.com"
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL ||
+  (typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname) ? DEPLOYED_API_BASE : LOCAL_API_BASE)
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
@@ -230,7 +234,7 @@ export default function Page() {
         compatibility: 0,
         verdict: "Analyzer offline",
       })
-      setFitContext("Start the backend on port 3001")
+      setFitContext(typeof window !== "undefined" && window.location.hostname === "localhost" ? "Start the backend on port 3001" : "Fitza service unavailable")
     } finally {
       requestInFlight.current = false
       setIsAnalyzing(false)

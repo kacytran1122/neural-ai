@@ -12,6 +12,7 @@ const UPLOAD_DIR = path.join(__dirname, "uploads");
 const DATA_DIR = path.join(__dirname, "data");
 const USERS_FILE = path.join(DATA_DIR, "users.json");
 const ANALYZER_PATH = path.join(__dirname, "..", "ml", "analyze_outfit.py");
+const LIGHT_ANALYZER_PATH = path.join(__dirname, "..", "ml", "analyze_outfit_light.py");
 const PYTHON_BIN = process.env.PYTHON_BIN || "python";
 const TOKEN_SECRET = process.env.TOKEN_SECRET || "fitza-local-dev-secret";
 
@@ -107,9 +108,9 @@ function publicUser(user) {
   };
 }
 
-function analyzeOutfit(imagePath) {
+function runPythonAnalyzer(scriptPath, imagePath) {
   return new Promise((resolve, reject) => {
-    const child = spawn(PYTHON_BIN, [ANALYZER_PATH, imagePath], {
+    const child = spawn(PYTHON_BIN, [scriptPath, imagePath], {
       cwd: path.join(__dirname, ".."),
       windowsHide: true,
     });
@@ -139,6 +140,15 @@ function analyzeOutfit(imagePath) {
       }
     });
   });
+}
+
+async function analyzeOutfit(imagePath) {
+  try {
+    return await runPythonAnalyzer(ANALYZER_PATH, imagePath);
+  } catch (error) {
+    console.warn(`Primary analyzer unavailable, using lightweight analyzer: ${error.message}`);
+    return runPythonAnalyzer(LIGHT_ANALYZER_PATH, imagePath);
+  }
 }
 
 // ---- API ROUTES ----

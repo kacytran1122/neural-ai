@@ -1,0 +1,259 @@
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+
+def clamp(value, low, high):
+    return max(low, min(high, value))
+
+
+def rgb_to_hsv(rgb):
+    r, g, b = [float(v) / 255.0 for v in rgb]
+    mx = max(r, g, b)
+    mn = min(r, g, b)
+    diff = mx - mn
+
+    if diff == 0:
+        hue = 0
+    elif mx == r:
+        hue = (60 * ((g - b) / diff) + 360) % 360
+    elif mx == g:
+        hue = 60 * ((b - r) / diff) + 120
+    else:
+        hue = 60 * ((r - g) / diff) + 240
+
+    saturation = 0 if mx == 0 else diff / mx
+    value = mx
+    return np.array([hue, saturation, value], dtype=np.float32)
+
+
+def hue_distance(a, b):
+    diff = abs(float(a) - float(b))
+    return min(diff, 360 - diff)
+
+
+def dominant_color(region):
+    pixels = np.asarray(region.convert("RGB"), dtype=np.uint8).reshape(-1, 3)
+    if len(pixels) == 0:
+        return np.array([128, 128, 128], dtype=np.uint8)
+
+    sample_stride = max(1, len(pixels) // 10000)
+    pixels = pixels[::sample_stride]
+    quantized = (pixels // 32).astype(np.int16)
+    bins, counts = np.unique(quantized, axis=0, return_counts=True)
+    winner = bins[int(np.argmax(counts))]
+    mask = np.all(quantized == winner, axis=1)
+    return pixels[mask].mean(axis=0).astype(np.uint8)
+
+
+def estimate_person_box(image):
+    width, height = image.size
+    arr = np.asarray(image.convert("RGB"), dtype=np.int16)
+
+    border = np.concatenate(
+        [
+            arr[: max(1, height // 12), :, :].reshape(-1, 3),
+            arr[-max(1, height // 12) :, :, :].reshape(-1, 3),
+            arr[:, : max(1, width // 12), :].reshape(-1, 3),
+            arr[:, -max(1, width // 12) :, :].reshape(-1, 3),
+        ],
+        axis=0,
+    )
+    background = np.median(border, axis=0)
+    distance = np.linalg.norm(arr - background, axis=2)
+
+    threshold = max(32.0, float(np.percentile(distance, 72)))
+    mask = distance > threshold
+
+    yy, xx = np.where(mask)
+    if len(xx) < width * height * 0.015:
+      return None
+
+    x1 = int(np.percentile(xx, 2))
+    x2 = int(np.percentile(xx, 98))
+    y1 = int(np.percentile(yy, 1))
+    y2 = int(np.percentile(yy, 99))
+
+    pad_x = int((x2 - x1) * 0.08)
+    pad_y = int((y2 - y1) * 0.06)
+    x1 = clamp(x1 - pad_x, 0, width - 1)
+    x2 = clamp(x2 + pad_x, x1 + 1, width)
+    y1 = clamp(y1 - pad_y, 0, height - 1)
+    y2 = clamp(y2 + pad_y, y1 + 1, height)
+
+    if (x2 - x1) < width * 0.12 or (y2 - y1) < height * 0.18:
+        return None
+
+    return [float(x1), float(y1), float(x2), float(y2)]
+
+
+def harmony_score(colors):
+    hsv = [rgb_to_hsv(color) for color in colors]
+    scores = []
+    for i in range(len(hsv)):
+        for j in range(i + 1, len(hsv)):
+            distance = hue_distance(hsv[i][0], hsv[j][0])
+            saturation_balance = 1.0 - min(1.0, abs(float(hsv[i][1]) - float(hsv[j][1])))
+            value_balance = 1.0 - min(1.0, abs(float(hsv[i][2]) - float(hsv[j][2])))
+
+            if distance < 35:
+                hue_score = 0.96
+            elif 165 <= distance <= 195:
+                hue_score = 0.9
+            elif 95 <= distance <= 145:
+                hue_score = 0.78
+            elif distance < 70:
+                hue_score = 0.68
+            else:
+                hue_score = 0.48
+
+            scores.append((hue_score * 0.65) + (saturation_balance * 0.2) + (value_balance * 0.15))
+
+    return float(np.mean(scores)) if scores else 0.0
+
+
+def compatibility_score(colors):
+    hsv = [rgb_to_hsv(color) for color in colors]
+    values = np.array([color[2] for color in hsv], dtype=np.float32)
+    saturations = np.array([color[1] for color in hsv], dtype=np.float32)
+    hues = np.array([color[0] for color in hsv], dtype=np.float32)
+
+    contrast = clamp(float(values.max() - values.min()) * 1.25, 0.0, 1.0)
+    saturation_control = 1.0 - clamp(float(saturations.std()) * 1.7, 0.0, 1.0)
+    hue_spread = np.mean([hue_distance(a, b) for i, a in enumerate(hues) for b in hues[i + 1 :]])
+    palette_intent = 0.9 if hue_spread < 55 or 145 <= hue_spread <= 205 else 0.68
+    return float((contrast * 0.3) + (saturation_control * 0.32) + (palette_intent * 0.38))
+
+
+def item_regions(person_crop, person_box):
+    width, height = person_crop.size
+    x1, y1, _, _ = person_box
+    absolute_x = int(x1)
+    absolute_y = int(y1)
+
+    regions = [
+        ("top", (0.16, 0.18, 0.84, 0.5), "#38bdf8"),
+        ("bottom", (0.2, 0.5, 0.8, 0.78), "#f97316"),
+        ("shoes", (0.18, 0.78, 0.82, 0.96), "#a3e635"),
+    ]
+
+    detections = []
+    colors = []
+    for label, bounds, color in regions:
+        left = int(width * bounds[0])
+        top = int(height * bounds[1])
+        right = int(width * bounds[2])
+        bottom = int(height * bounds[3])
+        crop = person_crop.crop((left, top, right, bottom))
+        colors.append(dominant_color(crop))
+        detections.append(
+            {
+                "label": label,
+                "confidence": 0.7,
+                "x": absolute_x + left,
+                "y": absolute_y + top,
+                "w": right - left,
+                "h": bottom - top,
+                "color": color,
+            }
+        )
+
+    return detections, colors
+
+
+def verdict(overall):
+    if overall >= 86:
+        return "Very cohesive"
+    if overall >= 76:
+        return "Strong match"
+    if overall >= 66:
+        return "Good base"
+    return "Needs balance"
+
+
+def recommendation(overall, harmony, compatibility):
+    tips = []
+    if harmony < 74:
+        tips.append("Repeat one color across the outfit so the look feels more connected.")
+    if compatibility < 74:
+        tips.append("Balance the outfit by pairing one relaxed piece with one cleaner, more structured piece.")
+    if overall >= 86:
+        tips.append("The outfit feels cohesive. A small accessory can make it feel even more intentional.")
+    if not tips:
+        tips.append("The outfit works well. Shoes or outerwear can be the strongest finishing detail.")
+    return " ".join(tips)
+
+
+def analyze(image_path):
+    image = Image.open(image_path).convert("RGB")
+    width, height = image.size
+    box = estimate_person_box(image)
+
+    if box is None:
+        return {
+            "personDetected": False,
+            "personCount": 0,
+            "image": {"width": width, "height": height},
+            "detections": [],
+            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "verdict": "No person detected"},
+            "fitContext": "No person detected",
+            "recommendation": "Point the camera at one full person so Fitza can analyze the outfit.",
+        }
+
+    x1, y1, x2, y2 = box
+    person_crop = image.crop((int(x1), int(y1), int(x2), int(y2)))
+    _, colors = item_regions(person_crop, box)
+    harmony = harmony_score(colors)
+    compatibility = compatibility_score(colors)
+    overall = int(round(((harmony * 0.45) + (compatibility * 0.55)) * 100))
+    harmony_pct = int(round(harmony * 100))
+    compatibility_pct = int(round(compatibility * 100))
+
+    return {
+        "personDetected": True,
+        "personCount": 1,
+        "image": {"width": width, "height": height},
+        "detections": [
+            {
+                "label": "person",
+                "confidence": 0.72,
+                "x": x1,
+                "y": y1,
+                "w": x2 - x1,
+                "h": y2 - y1,
+                "color": "#ffffff",
+            }
+        ],
+        "score": {
+            "overall": overall,
+            "colorHarmony": harmony_pct,
+            "compatibility": compatibility_pct,
+            "verdict": verdict(overall),
+        },
+        "fitContext": "Person detected",
+        "recommendation": recommendation(overall, harmony_pct, compatibility_pct),
+    }
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(json.dumps({"error": "Missing image path"}))
+        sys.exit(1)
+
+    image_path = Path(sys.argv[1])
+    if not image_path.exists():
+        print(json.dumps({"error": f"Image not found: {image_path}"}))
+        sys.exit(1)
+
+    try:
+        print(json.dumps(analyze(image_path)))
+    except Exception as exc:
+        print(json.dumps({"error": str(exc)}))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
