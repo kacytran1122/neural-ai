@@ -226,7 +226,7 @@ app.post("/api/upload", upload.single("image"), (req, res) => {
 });
 
 // Analyze a camera frame with the local ML pipeline.
-app.post(["/api/analyze", "/api/score"], requireAuth, upload.single("image"), async (req, res) => {
+app.post(["/api/analyze", "/api/score"], upload.single("image"), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: "No image uploaded" });
   }

@@ -245,12 +245,23 @@ export default function Page() {
     const ctx = canvas.getContext("2d")
     if (!ctx) return
 
-    canvas.width = video.videoWidth || window.innerWidth
-    canvas.height = video.videoHeight || window.innerHeight
+    const displayWidth = video.clientWidth || window.innerWidth
+    const displayHeight = video.clientHeight || window.innerHeight
+    const videoWidth = video.videoWidth || displayWidth
+    const videoHeight = video.videoHeight || displayHeight
+
+    canvas.width = displayWidth
+    canvas.height = displayHeight
     ctx.clearRect(0, 0, canvas.width, canvas.height)
 
     const targets = currentDetections.current
     if (!targets.length) return
+
+    const coverScale = Math.max(displayWidth / videoWidth, displayHeight / videoHeight)
+    const renderedWidth = videoWidth * coverScale
+    const renderedHeight = videoHeight * coverScale
+    const offsetX = (displayWidth - renderedWidth) / 2
+    const offsetY = (displayHeight - renderedHeight) / 2
 
     const smoothBoxes = targets.map((target, index) => {
       const prev = renderBoxes.current[index] || target
@@ -264,15 +275,20 @@ export default function Page() {
     })
 
     smoothBoxes.forEach((box) => {
+      const x = offsetX + box.x * coverScale
+      const y = offsetY + box.y * coverScale
+      const w = box.w * coverScale
+      const h = box.h * coverScale
+
       ctx.strokeStyle = box.color
       ctx.lineWidth = box.label === "person" ? 4 : 3
-      ctx.strokeRect(box.x, box.y, box.w, box.h)
+      ctx.strokeRect(x, y, w, h)
 
       ctx.fillStyle = box.label === "person" ? "rgba(0, 0, 0, 0.72)" : box.color
-      ctx.fillRect(box.x, Math.max(0, box.y - 28), Math.max(92, box.label.length * 10 + 58), 28)
+      ctx.fillRect(x, Math.max(0, y - 28), Math.max(92, box.label.length * 10 + 58), 28)
       ctx.fillStyle = box.label === "person" ? "#ffffff" : "#111827"
       ctx.font = "600 14px Arial"
-      ctx.fillText(`${box.label} ${Math.round(box.confidence * 100)}%`, box.x + 10, Math.max(18, box.y - 9))
+      ctx.fillText(`${box.label} ${Math.round(box.confidence * 100)}%`, x + 10, Math.max(18, y - 9))
     })
 
     renderBoxes.current = smoothBoxes
@@ -609,12 +625,7 @@ export default function Page() {
 
               <button
                 onClick={() => {
-                  if (session) {
-                    setEntered(true)
-                    return
-                  }
-
-                  setShowAuth(true)
+                  setEntered(true)
                 }}
                 className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
               >
@@ -625,21 +636,21 @@ export default function Page() {
 
           <div ref={featuresRef} data-section="features" className="flex min-h-screen snap-start items-center px-6 md:px-16">
             <div className="w-full max-w-6xl">
-              <h1 className="mb-6 text-4xl font-bold md:text-6xl">How Fitza AI Works</h1>
+              <h1 className="mb-6 text-4xl font-bold md:text-6xl">How Fitza Helps You Choose</h1>
 
               <p className="mb-14 max-w-2xl text-white/70">
-                A streamlined fashion intelligence workflow that identifies a complete look, evaluates visual harmony, and produces a clear style assessment.
+                From a quick outfit check to clear styling guidance, Fitza helps you feel more certain about what you wear.
               </p>
 
               <div className="relative mt-12 max-w-3xl">
                 <div className="absolute bottom-0 left-5 top-0 w-px bg-white/20" />
                 <div className="relative grid gap-8">
                   {[
-                    ["Capture", "Activates the camera for a focused outfit scan."],
-                    ["Detect", "Identifies the person and key clothing regions."],
-                    ["Analyze", "Evaluates color relationships and visual balance."],
-                    ["Score", "Generates an easy-to-read outfit rating."],
-                    ["Recommend", "Provides practical styling guidance on demand."],
+                    ["Check Your Look", "Open Fitza when you want a second opinion before heading out."],
+                    ["See the Whole Outfit", "Review how your pieces work together as one complete look."],
+                    ["Understand the Balance", "Get a clearer sense of what feels polished, coordinated, or unfinished."],
+                    ["Compare With Confidence", "Use a simple rating to decide whether to keep, adjust, or try another outfit."],
+                    ["Get Style Direction", "Receive practical suggestions that help you improve the look without overthinking it."],
                   ].map(([title, desc], index) => (
                     <div key={title} className="relative flex gap-5 pl-14">
                       <div className="absolute left-0 top-0 grid h-10 w-10 place-items-center rounded-full border border-sky-300/60 bg-black/70 text-sm font-semibold text-sky-200 backdrop-blur">
@@ -692,8 +703,8 @@ export default function Page() {
       <section className="absolute left-4 top-4 w-[calc(100%-2rem)] rounded-lg border border-white/15 bg-black/55 p-4 backdrop-blur md:left-6 md:top-6 md:w-80">
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <p className="text-xs uppercase text-sky-300">Detection task</p>
-            <h2 className="text-lg font-semibold">Trained person detector</h2>
+            <p className="text-xs uppercase text-sky-300">Live styling</p>
+            <h2 className="text-lg font-semibold">Live Outfit Check</h2>
             <p className="text-xs text-white/55">{session?.user.name}</p>
           </div>
           <UserRound className="text-sky-300" size={24} />
