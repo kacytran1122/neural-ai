@@ -348,10 +348,15 @@ def verdict(overall):
 def analyze(image_path):
     image = Image.open(image_path).convert("RGB")
     width, height = image.size
+    
+    # Step 1: Calculate lighting score (applied last in overall score with 0.15 weight)
     lighting = lighting_score(image)
     lighting_pct = int(round(lighting * 100))
+    
+    # Step 2: Detect people using YOLO (primary) or Faster RCNN (fallback)
     people = detect_people(image)
 
+    # No person detected - return early with no scoring
     if len(people) == 0:
         return {
             "personDetected": False,
@@ -369,6 +374,7 @@ def analyze(image_path):
             "recommendation": "",
         }
 
+    # Multiple people detected - return early with no scoring
     if len(people) > 1:
         return {
             "personDetected": False,
@@ -385,6 +391,9 @@ def analyze(image_path):
             "fitContext": "Position one full outfit in frame",
             "recommendation": "",
         }
+
+    # Step 3: Process single person - extract clothing and calculate scores
+    # Scoring order: Color Harmony (0.4 weight) → Item Compatibility (0.45 weight) → Lighting (0.15 weight)
 
     confidence = people[0]["confidence"]
     box = people[0]["box"]
@@ -419,8 +428,11 @@ def analyze(image_path):
     clothing_detections, colors = item_regions(person_crop, (x1, y1, x2, y2))
     labels = [item["label"] for item in clothing_detections]
 
-    harmony = harmony_score(colors)
-    compatibility = compatibility_score(colors, labels)
+    # Calculate outfit scores in priority order
+    harmony = harmony_score(colors)  # Color harmony score (weight: 0.4)
+    compatibility = compatibility_score(colors, labels)  # Item compatibility score (weight: 0.45)
+    
+    # Overall score calculation: lighting is weighted least (0.15) and applied last
     overall = int(round(((harmony * 0.4) + (compatibility * 0.45) + (lighting * 0.15)) * 100))
     harmony_pct = int(round(harmony * 100))
     compatibility_pct = int(round(compatibility * 100))

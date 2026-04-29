@@ -100,7 +100,10 @@ const isPhoneDevice = () => {
 
 const isCameraModeDisabled = (mode: CameraMode, isPhone: boolean | null) => {
   if (isPhone === null) return false
-  return !isPhone && mode === "user"
+  // On phone: only allow back camera (environment), block selfie camera (user)
+  if (isPhone) return mode === "user"
+  // On desktop/computer: only allow selfie camera (user), block back camera (environment)
+  return mode === "environment"
 }
 
 const rgbToHsv = ([r, g, b]: [number, number, number]) => {
@@ -653,7 +656,9 @@ export default function Page() {
   useEffect(() => {
     const phone = isPhoneDevice()
     setIsPhone(phone)
-    setCameraMode("environment")
+    // On phone: use back camera (environment)
+    // On desktop: use selfie camera (user)
+    setCameraMode(phone ? "environment" : "user")
   }, [])
 
   useEffect(() => {
@@ -959,7 +964,7 @@ export default function Page() {
               key={mode.value}
               type="button"
               disabled={isCameraModeDisabled(mode.value, isPhone)}
-              title={isCameraModeDisabled(mode.value, isPhone) ? (isPhone ? "Selfie mode is disabled on phones" : "Back camera mode is disabled on computers") : mode.label}
+              title={isCameraModeDisabled(mode.value, isPhone) ? (isPhone ? "Selfie camera is blocked on phone devices" : "Back camera is blocked on computer devices") : mode.label}
               onClick={() => {
                 if (!isCameraModeDisabled(mode.value, isPhone)) setCameraMode(mode.value)
               }}
