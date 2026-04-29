@@ -60,6 +60,7 @@ const cameraModes = [
   { label: "Selfie", value: "user" },
   { label: "Back", value: "environment" },
 ] as const
+type CameraMode = (typeof cameraModes)[number]["value"]
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
@@ -86,6 +87,17 @@ const isNewRecommendationSubject = (previous: RecommendationSubject | null, curr
   const styleShift = Math.max(Math.abs(current.colorHarmony - previous.colorHarmony), Math.abs(current.compatibility - previous.compatibility))
 
   return centerShift >= SUBJECT_CENTER_SHIFT_THRESHOLD || sizeShift >= SUBJECT_SIZE_SHIFT_THRESHOLD || styleShift >= SUBJECT_STYLE_SHIFT_THRESHOLD
+}
+
+const isPhoneDevice = () => {
+  if (typeof navigator === "undefined" || typeof window === "undefined") return false
+  const phoneUserAgent = /Android|iPhone|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent)
+  return phoneUserAgent || (navigator.maxTouchPoints > 1 && window.innerWidth <= 768)
+}
+
+const isCameraModeDisabled = (mode: CameraMode, isPhone: boolean | null) => {
+  if (isPhone === null) return false
+  return isPhone ? mode === "user" : mode === "environment"
 }
 
 const rgbToHsv = ([r, g, b]: [number, number, number]) => {
@@ -206,7 +218,7 @@ const averageBorderColor = (image: ImageData): [number, number, number] => {
   return [r / regions.length, g / regions.length, b / regions.length]
 }
 
-const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: "user" | "environment"): AnalyzeResponse | null => {
+const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: CameraMode): AnalyzeResponse | null => {
   if (!canvas?.width || !canvas.height) return null
   const context = canvas.getContext("2d", { willReadFrequently: true })
   if (!context) return null
@@ -342,7 +354,8 @@ export default function Page() {
   const [showRecommendation, setShowRecommendation] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [analysisError, setAnalysisError] = useState("")
-  const [cameraMode, setCameraMode] = useState<(typeof cameraModes)[number]["value"]>("environment")
+  const [cameraMode, setCameraMode] = useState<CameraMode>("environment")
+  const [isPhone, setIsPhone] = useState<boolean | null>(null)
 
   const [entered, setEntered] = useState(false)
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
@@ -535,6 +548,12 @@ export default function Page() {
     })
 
     renderBoxes.current = smoothBoxes
+  }, [])
+
+  useEffect(() => {
+    const phone = isPhoneDevice()
+    setIsPhone(phone)
+    setCameraMode(phone ? "environment" : "user")
   }, [])
 
   useEffect(() => {
@@ -816,9 +835,17 @@ export default function Page() {
             <button
               key={mode.value}
               type="button"
-              onClick={() => setCameraMode(mode.value)}
+              disabled={isCameraModeDisabled(mode.value, isPhone)}
+              title={isCameraModeDisabled(mode.value, isPhone) ? (isPhone ? "Selfie mode is disabled on phones" : "Back camera mode is disabled on computers") : mode.label}
+              onClick={() => {
+                if (!isCameraModeDisabled(mode.value, isPhone)) setCameraMode(mode.value)
+              }}
               className={`flex items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold transition ${
-                cameraMode === mode.value ? "bg-sky-400 text-black" : "text-white/75 hover:bg-white/10 hover:text-white"
+                cameraMode === mode.value
+                  ? "bg-sky-400 text-black"
+                  : isCameraModeDisabled(mode.value, isPhone)
+                    ? "cursor-not-allowed text-white/35"
+                    : "text-white/75 hover:bg-white/10 hover:text-white"
               }`}
             >
               <Camera size={15} />
