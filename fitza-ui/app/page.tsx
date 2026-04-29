@@ -294,7 +294,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
       personCount: 0,
       image: { width: canvas.width, height: canvas.height },
       detections: [],
-      score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting, verdict: "Waiting for full outfit" },
+      score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting: 0, verdict: "Waiting for full outfit" },
       fitContext: "Position full outfit in frame",
       recommendation: "",
     }
@@ -332,7 +332,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
       personCount: 0,
       image: { width: canvas.width, height: canvas.height },
       detections: [],
-      score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting, verdict: "Show top and bottom" },
+      score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting: 0, verdict: "Show top and bottom" },
       fitContext: "Move back to show outfit",
       recommendation: "",
     }

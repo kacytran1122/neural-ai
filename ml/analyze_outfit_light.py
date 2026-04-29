@@ -334,7 +334,7 @@ def analyze(image_path):
             "personCount": 0,
             "image": {"width": width, "height": height},
             "detections": [],
-            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": lighting_pct, "verdict": "Waiting for full outfit"},
+            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": 0, "verdict": "Waiting for full outfit"},
             "fitContext": "Position full outfit in frame",
             "recommendation": "",
         }
@@ -378,7 +378,7 @@ def analyze(image_path):
             "personCount": 0,
             "image": {"width": width, "height": height},
             "detections": [],
-            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": lighting_pct, "verdict": "Show top and bottom"},
+            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": 0, "verdict": "Show top and bottom"},
             "fitContext": "Move back to show outfit",
             "recommendation": "",
         }
