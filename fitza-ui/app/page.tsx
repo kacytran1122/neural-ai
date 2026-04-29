@@ -314,6 +314,7 @@ export default function Page() {
   const featuresRef = useRef<HTMLDivElement>(null)
   const impactRef = useRef<HTMLDivElement>(null)
   const aboutRef = useRef<HTMLDivElement>(null)
+  const landingScrollerRef = useRef<HTMLDivElement>(null)
 
   const captureFrame = useCallback(() => {
     const video = videoRef.current
@@ -575,32 +576,33 @@ export default function Page() {
     return () => cancelAnimationFrame(id)
   }, [drawDetections])
 
-  useEffect(() => {
+  const syncActiveTab = useCallback(() => {
+    const scroller = landingScrollerRef.current
+    if (!scroller) return
+
     const sections = [
       { id: "home", ref: homeRef },
       { id: "features", ref: featuresRef },
       { id: "impact", ref: impactRef },
       { id: "about", ref: aboutRef },
     ]
+    const scrollerRect = scroller.getBoundingClientRect()
+    const scrollerCenter = scrollerRect.top + scrollerRect.height / 2
+    const closest = sections.reduce<{ id: (typeof tabs)[number]; distance: number } | null>((best, section) => {
+      const element = section.ref.current
+      if (!element) return best
+      const rect = element.getBoundingClientRect()
+      const sectionCenter = rect.top + rect.height / 2
+      const distance = Math.abs(sectionCenter - scrollerCenter)
+      return !best || distance < best.distance ? { id: section.id as (typeof tabs)[number], distance } : best
+    }, null)
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const id = entry.target.getAttribute("data-section")
-            if (id === "home" || id === "features" || id === "impact" || id === "about") setActiveTab(id)
-          }
-        })
-      },
-      {
-        threshold: 0.3,
-        rootMargin: "-20% 0px -40% 0px",
-      }
-    )
-
-    sections.forEach((sec) => sec.ref.current && observer.observe(sec.ref.current))
-    return () => observer.disconnect()
+    if (closest) setActiveTab(closest.id)
   }, [])
+
+  useEffect(() => {
+    syncActiveTab()
+  }, [syncActiveTab])
 
   if (!entered) {
     return (
@@ -621,6 +623,7 @@ export default function Page() {
                   key={tab}
                   onClick={() => {
                     const map = { home: homeRef, features: featuresRef, impact: impactRef, about: aboutRef }
+                    setActiveTab(tab)
                     map[tab].current?.scrollIntoView({ behavior: "smooth" })
                   }}
                   className={`border-b-2 pb-2 capitalize transition ${
@@ -634,7 +637,7 @@ export default function Page() {
           </div>
         </div>
 
-        <div className="relative z-10 h-full snap-y snap-mandatory overflow-y-scroll">
+        <div ref={landingScrollerRef} onScroll={syncActiveTab} className="relative z-10 h-full snap-y snap-mandatory overflow-y-scroll">
           <div ref={homeRef} data-section="home" className="flex h-screen snap-start items-center px-6 md:px-16">
             <div className="max-w-3xl">
               <h1 className="mb-6 text-3xl font-bold leading-tight md:text-5xl lg:text-6xl">
