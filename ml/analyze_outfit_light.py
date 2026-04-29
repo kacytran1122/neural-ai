@@ -49,6 +49,27 @@ def dominant_color(region):
     return pixels[mask].mean(axis=0).astype(np.uint8)
 
 
+def average_color(region):
+    pixels = np.asarray(region.convert("RGB"), dtype=np.float32).reshape(-1, 3)
+    if len(pixels) == 0:
+        return np.array([128, 128, 128], dtype=np.float32)
+    sample_stride = max(1, len(pixels) // 10000)
+    return pixels[::sample_stride].mean(axis=0)
+
+
+def color_distance(a, b):
+    return float(np.linalg.norm(np.asarray(a, dtype=np.float32) - np.asarray(b, dtype=np.float32)))
+
+
+def color_spread(color):
+    return float(np.max(color) - np.min(color))
+
+
+def region_has_clothing_signal(region, background):
+    color = average_color(region)
+    return color_distance(color, background) > 26 or color_spread(color) > 28
+
+
 def center_person_box(width, height):
     box_width = int(width * 0.62)
     box_height = int(height * 0.86)
@@ -280,13 +301,13 @@ def recommendation(overall, harmony, compatibility, lighting, pose):
     if harmony < 74:
         tips.append("Your colors are the weakest part of this look. Repeat one visible color from the top or bottom to make the outfit feel connected.")
     if compatibility < 74:
-        tips.append("Your pieces need a clearer balance. Pair the relaxed item with something cleaner, like structured pants, a sharper jacket, or simpler shoes.")
+        tips.append("Your pieces need a clearer balance. Pair the relaxed item with something cleaner, like structured pants, a sharper jacket, or a simpler outer layer.")
     if overall >= 86:
         tips.append("This look is already cohesive. Keep the main pieces and add one small accessory in the same color family.")
     elif overall < 66:
-        tips.append("This look needs one stronger anchor piece. Try changing either the pants, shoes, or outer layer before changing everything.")
+        tips.append("This look needs one stronger anchor piece. Try changing either the pants, top layer, or outer layer before changing everything.")
     if not tips:
-        tips.append("This outfit reads well on camera. Keep the color balance and finish it with shoes or outerwear that matches the strongest color already visible.")
+        tips.append("This outfit reads well on camera. Keep the color balance and finish it with an accessory or outer layer that matches the strongest color already visible.")
     return " ".join(tips)
 
 
@@ -314,8 +335,32 @@ def analyze(image_path):
     is_reclined = box_width > box_height * 1.15
     coverage_ratio = box_width / width if is_reclined else box_height / height
     cross_axis_ratio = box_height / height if is_reclined else box_width / width
-    bottom_visible = x2 > width * 0.64 if is_reclined else y2 > height * 0.66
-    has_top_and_bottom = coverage_ratio >= 0.56 and cross_axis_ratio >= 0.2 and bottom_visible
+    bottom_visible = x2 > width * 0.68 if is_reclined else y2 > height * 0.72
+    person_crop = image.crop((int(x1), int(y1), int(x2), int(y2)))
+    background = average_color(
+        image.crop(
+            (
+                0,
+                0,
+                width,
+                max(8, int(height * 0.08)),
+            )
+        )
+    )
+    if is_reclined:
+        top_region = person_crop.crop((int(box_width * 0.12), int(box_height * 0.18), int(box_width * 0.42), int(box_height * 0.78)))
+        bottom_region = person_crop.crop((int(box_width * 0.42), int(box_height * 0.22), int(box_width * 0.82), int(box_height * 0.82)))
+    else:
+        top_region = person_crop.crop((int(box_width * 0.16), int(box_height * 0.18), int(box_width * 0.84), int(box_height * 0.5)))
+        bottom_region = person_crop.crop((int(box_width * 0.2), int(box_height * 0.5), int(box_width * 0.8), int(box_height * 0.86)))
+
+    has_top_and_bottom = (
+        coverage_ratio >= 0.56
+        and cross_axis_ratio >= 0.2
+        and bottom_visible
+        and region_has_clothing_signal(top_region, background)
+        and region_has_clothing_signal(bottom_region, background)
+    )
 
     if not has_top_and_bottom:
         return {
@@ -328,7 +373,6 @@ def analyze(image_path):
             "recommendation": "",
         }
 
-    person_crop = image.crop((int(x1), int(y1), int(x2), int(y2)))
     _, colors = item_regions(person_crop, box)
     harmony = harmony_score(colors)
     compatibility = compatibility_score(colors)

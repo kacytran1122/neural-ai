@@ -123,6 +123,10 @@ const hueDistance = (a: number, b: number) => {
   return Math.min(diff, 360 - diff)
 }
 
+const colorDistance = (a: [number, number, number], b: [number, number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+const colorSpread = ([r, g, b]: [number, number, number]) => Math.max(r, g, b) - Math.min(r, g, b)
+
 const scoreColorHarmony = (colors: [number, number, number][]) => {
   const hsv = colors.map(rgbToHsv)
   const scores: number[] = []
@@ -160,10 +164,10 @@ const localRecommendation = (overall: number, harmony: number, compatibility: nu
   const poseNote = pose === "reclined" ? "From this reclined angle, " : ""
   if (lighting < 68) tips.push(`${poseNote}your outfit is hard to read. Move toward softer, brighter light so the colors look more accurate.`)
   if (harmony < 74) tips.push(`Your colors are the weakest part of this look. Repeat one visible color from the top or bottom to make the outfit feel connected.`)
-  if (compatibility < 74) tips.push(`Your pieces need a clearer balance. Pair the relaxed item with something cleaner, like structured pants, a sharper jacket, or simpler shoes.`)
+  if (compatibility < 74) tips.push(`Your pieces need a clearer balance. Pair the relaxed item with something cleaner, like more structured pants, a sharper jacket, or a simpler outer layer.`)
   if (overall >= 86) tips.push(`This look is already cohesive. Keep the main pieces and add one small accessory in the same color family.`)
-  else if (overall < 66) tips.push(`This look needs one stronger anchor piece. Try changing either the pants, shoes, or outer layer before changing everything.`)
-  return tips.length ? tips.join(" ") : "This outfit reads well on camera. Keep the color balance and finish it with shoes or outerwear that matches the strongest color already visible."
+  else if (overall < 66) tips.push(`This look needs one stronger anchor piece. Try changing either the pants, top layer, or outer layer before changing everything.`)
+  return tips.length ? tips.join(" ") : "This outfit reads well on camera. Keep the color balance and finish it with an accessory or outer layer that matches the strongest color already visible."
 }
 
 const localVerdict = (overall: number) => {
@@ -216,6 +220,11 @@ const averageBorderColor = (image: ImageData): [number, number, number] => {
   })
 
   return [r / regions.length, g / regions.length, b / regions.length]
+}
+
+const regionHasClothingSignal = (image: ImageData, borderColor: [number, number, number], region: [number, number, number, number]) => {
+  const color = averageRegionColor(image, ...region)
+  return colorDistance(color, borderColor) > 26 || colorSpread(color) > 28
 }
 
 const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: CameraMode): AnalyzeResponse | null => {
@@ -287,9 +296,20 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
   const isReclined = width > height * 1.15
   const coverageRatio = isReclined ? width / canvas.width : height / canvas.height
   const crossAxisRatio = isReclined ? height / canvas.height : width / canvas.width
-  const bottomVisible = isReclined ? right > canvas.width * 0.64 : bottom > canvas.height * 0.66
+  const bottomVisible = isReclined ? right > canvas.width * 0.68 : bottom > canvas.height * 0.72
   const minimumCoverage = cameraMode === "user" ? 0.62 : 0.56
-  const hasTopAndBottom = coverageRatio >= minimumCoverage && crossAxisRatio >= 0.2 && bottomVisible
+  const topRegion: [number, number, number, number] = isReclined
+    ? [x + width * 0.12, y + height * 0.18, x + width * 0.42, y + height * 0.78]
+    : [x + width * 0.16, y + height * 0.18, x + width * 0.84, y + height * 0.5]
+  const bottomRegion: [number, number, number, number] = isReclined
+    ? [x + width * 0.42, y + height * 0.22, x + width * 0.82, y + height * 0.82]
+    : [x + width * 0.2, y + height * 0.5, x + width * 0.8, y + height * 0.86]
+  const hasTopAndBottom =
+    coverageRatio >= minimumCoverage &&
+    crossAxisRatio >= 0.2 &&
+    bottomVisible &&
+    regionHasClothingSignal(image, borderColor, topRegion) &&
+    regionHasClothingSignal(image, borderColor, bottomRegion)
 
   if (!hasTopAndBottom) {
     return {
@@ -305,14 +325,14 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
 
   const colors: [number, number, number][] = isReclined
     ? [
-        averageRegionColor(image, x + width * 0.12, y + height * 0.18, x + width * 0.42, y + height * 0.78),
-        averageRegionColor(image, x + width * 0.4, y + height * 0.22, x + width * 0.72, y + height * 0.82),
+        averageRegionColor(image, ...topRegion),
+        averageRegionColor(image, ...bottomRegion),
         averageRegionColor(image, x + width * 0.7, y + height * 0.28, x + width * 0.96, y + height * 0.86),
       ]
     : [
-        averageRegionColor(image, x + width * 0.16, y + height * 0.18, x + width * 0.84, y + height * 0.5),
-        averageRegionColor(image, x + width * 0.2, y + height * 0.5, x + width * 0.8, y + height * 0.78),
-        averageRegionColor(image, x + width * 0.18, y + height * 0.78, x + width * 0.82, y + height * 0.96),
+        averageRegionColor(image, ...topRegion),
+        averageRegionColor(image, ...bottomRegion),
+        averageRegionColor(image, x + width * 0.2, y + height * 0.72, x + width * 0.8, y + height * 0.92),
       ]
   const harmony = Math.round(scoreColorHarmony(colors) * 100)
   const compatibility = Math.round(scoreCompatibility(colors) * 100)
@@ -787,7 +807,7 @@ export default function Page() {
             <div className="grid w-full max-w-6xl gap-10 md:grid-cols-[0.9fr_1.1fr] md:items-center">
               <div>
                 <p className="mb-4 text-sm font-semibold uppercase text-sky-300">About Fitza</p>
-                <h1 className="mb-6 text-4xl font-bold md:text-6xl">From Class Project to B2C Product</h1>
+                <h1 className="mb-6 text-4xl font-bold md:text-6xl">From Class Project to Your Outfit Assistant</h1>
                 <p className="max-w-xl text-base leading-7 text-white/75 md:text-lg">
                   Fitza began as a student-built idea with a practical goal: help people answer one everyday question with more confidence.
                 </p>
