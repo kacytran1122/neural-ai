@@ -57,6 +57,56 @@ def center_person_box(width, height):
     return [float(x1), float(y1), float(x1 + box_width), float(y1 + box_height)]
 
 
+def largest_component_box(mask):
+    height, width = mask.shape
+    scale = max(1, int(max(width, height) / 260))
+    small = mask[::scale, ::scale]
+    small_height, small_width = small.shape
+    visited = np.zeros_like(small, dtype=bool)
+    best = None
+
+    for start_y in range(small_height):
+        for start_x in range(small_width):
+            if visited[start_y, start_x] or not small[start_y, start_x]:
+                continue
+
+            stack = [(start_x, start_y)]
+            visited[start_y, start_x] = True
+            count = 0
+            min_x = max_x = start_x
+            min_y = max_y = start_y
+
+            while stack:
+                x, y = stack.pop()
+                count += 1
+                min_x = min(min_x, x)
+                max_x = max(max_x, x)
+                min_y = min(min_y, y)
+                max_y = max(max_y, y)
+
+                for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                    if 0 <= nx < small_width and 0 <= ny < small_height and not visited[ny, nx] and small[ny, nx]:
+                        visited[ny, nx] = True
+                        stack.append((nx, ny))
+
+            if best is None or count > best[0]:
+                best = (count, min_x, min_y, max_x, max_y)
+
+    if best is None:
+        return None, 0
+
+    count, min_x, min_y, max_x, max_y = best
+    return (
+        [
+            float(min_x * scale),
+            float(min_y * scale),
+            float(min(width, (max_x + 1) * scale)),
+            float(min(height, (max_y + 1) * scale)),
+        ],
+        count * scale * scale,
+    )
+
+
 def estimate_person_box(image):
     width, height = image.size
     arr = np.asarray(image.convert("RGB"), dtype=np.float32)
@@ -86,18 +136,22 @@ def estimate_person_box(image):
     if len(xx) < width * height * 0.015:
         return center_person_box(width, height), 0.52
 
-    col_hits = mask.sum(axis=0)
-    row_hits = mask.sum(axis=1)
-    active_cols = np.where(col_hits > height * 0.018)[0]
-    active_rows = np.where(row_hits > width * 0.018)[0]
+    component_box, component_area = largest_component_box(mask)
+    if component_box is not None and component_area > width * height * 0.025:
+        x1, y1, x2, y2 = component_box
+    else:
+        col_hits = mask.sum(axis=0)
+        row_hits = mask.sum(axis=1)
+        active_cols = np.where(col_hits > height * 0.018)[0]
+        active_rows = np.where(row_hits > width * 0.018)[0]
 
-    if len(active_cols) < width * 0.08 or len(active_rows) < height * 0.12:
-        return center_person_box(width, height), 0.54
+        if len(active_cols) < width * 0.08 or len(active_rows) < height * 0.12:
+            return center_person_box(width, height), 0.54
 
-    x1 = int(active_cols.min())
-    x2 = int(active_cols.max())
-    y1 = int(active_rows.min())
-    y2 = int(active_rows.max())
+        x1 = int(active_cols.min())
+        x2 = int(active_cols.max())
+        y1 = int(active_rows.min())
+        y2 = int(active_rows.max())
 
     pad_x = int((x2 - x1) * 0.12)
     pad_y = int((y2 - y1) * 0.08)

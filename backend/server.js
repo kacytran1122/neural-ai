@@ -11,6 +11,7 @@ const UPLOAD_DIR = path.join(__dirname, "uploads");
 const ANALYZER_PATH = path.join(__dirname, "..", "ml", "analyze_outfit.py");
 const LIGHT_ANALYZER_PATH = path.join(__dirname, "..", "ml", "analyze_outfit_light.py");
 const PYTHON_BIN = process.env.PYTHON_BIN || "python";
+const USE_HEAVY_ANALYZER = process.env.USE_HEAVY_ANALYZER === "true";
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
@@ -71,6 +72,10 @@ function runPythonAnalyzer(scriptPath, imagePath) {
 }
 
 async function analyzeOutfit(imagePath) {
+  if (!USE_HEAVY_ANALYZER) {
+    return runPythonAnalyzer(LIGHT_ANALYZER_PATH, imagePath);
+  }
+
   try {
     return await runPythonAnalyzer(ANALYZER_PATH, imagePath);
   } catch (error) {
@@ -124,5 +129,5 @@ app.post(["/api/analyze", "/api/score"], upload.single("image"), async (req, res
 // ---- START SERVER ----
 app.listen(PORT, () => {
   console.log(`Fitza AI backend running on http://localhost:${PORT}`);
-  console.log(`Local analyzer: ${ANALYZER_PATH}`);
+  console.log(`Local analyzer: ${USE_HEAVY_ANALYZER ? ANALYZER_PATH : LIGHT_ANALYZER_PATH}`);
 });

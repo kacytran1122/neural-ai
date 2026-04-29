@@ -40,7 +40,7 @@ const DEPLOYED_API_BASE = "https://neural-ai-api.onrender.com"
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
   (typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname) ? DEPLOYED_API_BASE : LOCAL_API_BASE)
-const ANALYSIS_REFRESH_MS = 1400
+const ANALYSIS_REFRESH_MS = 1000
 const ANALYSIS_TIMEOUT_MS = 12000
 const MAX_ANALYSIS_FRAME_SIZE = 720
 const cameraModes = [
@@ -132,7 +132,13 @@ export default function Page() {
       }
 
       const result = (await response.json()) as AnalyzeResponse
-      const boxes = result.personDetected && result.personCount === 1 ? (result.detections ?? []).filter((box) => box.label === "person").slice(0, 1) : []
+      const boxes =
+        result.personDetected && result.personCount === 1
+          ? (result.detections ?? [])
+              .filter((box) => box.label === "person")
+              .slice(0, 1)
+              .map((box) => ({ ...box, color: "#38bdf8" }))
+          : []
 
       currentDetections.current = boxes
       if (!boxes.length) renderBoxes.current = []
@@ -209,14 +215,15 @@ export default function Page() {
       const h = box.h * coverScale
 
       ctx.strokeStyle = box.color
-      ctx.lineWidth = box.label === "person" ? 4 : 3
+      ctx.lineWidth = 4
       ctx.strokeRect(x, y, w, h)
 
-      ctx.fillStyle = box.label === "person" ? "rgba(0, 0, 0, 0.72)" : box.color
-      ctx.fillRect(x, Math.max(0, y - 28), Math.max(92, box.label.length * 10 + 58), 28)
-      ctx.fillStyle = box.label === "person" ? "#ffffff" : "#111827"
+      const label = `Analyzing outfit ${Math.round(box.confidence * 100)}%`
+      ctx.fillStyle = "rgba(0, 0, 0, 0.76)"
+      ctx.fillRect(x, Math.max(0, y - 32), Math.max(178, label.length * 8 + 24), 32)
+      ctx.fillStyle = "#e0f2fe"
       ctx.font = "600 14px Arial"
-      ctx.fillText(`${box.label} ${Math.round(box.confidence * 100)}%`, x + 10, Math.max(18, y - 9))
+      ctx.fillText(label, x + 12, Math.max(20, y - 11))
     })
 
     renderBoxes.current = smoothBoxes
