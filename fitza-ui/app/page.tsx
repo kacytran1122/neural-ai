@@ -52,7 +52,7 @@ const API_BASE =
 const ANALYSIS_REFRESH_MS = 1000
 const ANALYSIS_TIMEOUT_MS = 12000
 const MAX_ANALYSIS_FRAME_SIZE = 720
-const ENABLE_LOCAL_ANALYZER = process.env.NEXT_PUBLIC_ENABLE_LOCAL_ANALYZER === "true"
+const ENABLE_LOCAL_ANALYZER = process.env.NEXT_PUBLIC_ENABLE_LOCAL_ANALYZER !== "false"
 const SCORE_UPDATE_THRESHOLD = 3
 const SUBJECT_CENTER_SHIFT_THRESHOLD = 0.22
 const SUBJECT_SIZE_SHIFT_THRESHOLD = 0.3
@@ -65,6 +65,30 @@ type CameraMode = (typeof cameraModes)[number]["value"]
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
+
+const normalizeDetections = (result: AnalyzeResponse) => {
+  const imageWidth = result.image?.width || MAX_ANALYSIS_FRAME_SIZE
+  const imageHeight = result.image?.height || MAX_ANALYSIS_FRAME_SIZE
+
+  return (result.detections ?? [])
+    .map((box) => {
+      const x = clamp(Number(box.x) || 0, 0, imageWidth - 1)
+      const y = clamp(Number(box.y) || 0, 0, imageHeight - 1)
+      const w = clamp(Number(box.w) || 0, 1, imageWidth - x)
+      const h = clamp(Number(box.h) || 0, 1, imageHeight - y)
+
+      return {
+        ...box,
+        confidence: clamp(Number(box.confidence) || 0, 0, 1),
+        x,
+        y,
+        w,
+        h,
+        color: box.color || (box.label === "person" ? "#38bdf8" : "#f97316"),
+      }
+    })
+    .sort((a, b) => (a.label === "person" ? -1 : 0) - (b.label === "person" ? -1 : 0))
+}
 
 const getRecommendationSubject = (result: AnalyzeResponse, box: Detection): RecommendationSubject => {
   const imageWidth = result.image?.width || 1
@@ -496,7 +520,7 @@ export default function Page() {
     setFitContext(result.fitContext)
     setAnalysisError("")
 
-    if (!boxes.length || result.score.overall <= 0) {
+    if (result.score.overall <= 0) {
       displayedScore.current = null
       recommendationSubject.current = null
       lastRecommendation.current = ""
@@ -506,7 +530,10 @@ export default function Page() {
       return
     }
 
-    const nextSubject = getRecommendationSubject(result, boxes[0])
+    const subjectBox = boxes.find((box) => box.label === "person")
+    if (!subjectBox) return
+
+    const nextSubject = getRecommendationSubject(result, subjectBox)
     if (isNewRecommendationSubject(recommendationSubject.current, nextSubject) && result.recommendation !== lastRecommendation.current) {
       recommendationSubject.current = nextSubject
       lastRecommendation.current = result.recommendation
@@ -549,25 +576,13 @@ export default function Page() {
       }
 
       const result = (await response.json()) as AnalyzeResponse
-      const boxes =
-        result.personDetected && result.personCount === 1
-          ? (result.detections ?? [])
-              .filter((box) => box.label === "person")
-              .slice(0, 1)
-              .map((box) => ({ ...box, color: "#38bdf8" }))
-          : []
+      const boxes = result.personDetected ? normalizeDetections(result) : []
 
       applyAnalysisResult(result, boxes)
     } catch {
       const localResult = ENABLE_LOCAL_ANALYZER ? analyzeCanvasLocally(captureCanvasRef.current, cameraMode) : null
       if (localResult) {
-        const boxes =
-          localResult.personDetected && localResult.personCount === 1
-            ? localResult.detections
-                .filter((box) => box.label === "person")
-                .slice(0, 1)
-                .map((box) => ({ ...box, color: "#38bdf8" }))
-            : []
+        const boxes = localResult.personDetected ? normalizeDetections(localResult) : []
 
         applyAnalysisResult(localResult, boxes)
       } else {
@@ -612,7 +627,7 @@ export default function Page() {
     canvas.height = displayHeight
     ctx.clearRect(0, 0, canvas.width, canvas.height)
 
-    const targets = currentDetections.current.slice(0, 1)
+    const targets = currentDetections.current
     if (!targets.length) return
 
     const coverScale = Math.max(displayWidth / videoWidth, displayHeight / videoHeight)
@@ -642,7 +657,10 @@ export default function Page() {
       ctx.lineWidth = 4
       ctx.strokeRect(x, y, w, h)
 
-      const label = `Analyzing outfit ${Math.round(box.confidence * 100)}%`
+      const label =
+        box.label === "person"
+          ? `${score.overall > 0 ? "Scoring outfit" : "Person detected"} ${Math.round(box.confidence * 100)}%`
+          : box.label
       ctx.fillStyle = "rgba(0, 0, 0, 0.76)"
       ctx.fillRect(x, Math.max(0, y - 32), Math.max(178, label.length * 8 + 24), 32)
       ctx.fillStyle = "#e0f2fe"
@@ -651,7 +669,7 @@ export default function Page() {
     })
 
     renderBoxes.current = smoothBoxes
-  }, [])
+  }, [score.overall])
 
   useEffect(() => {
     const phone = isPhoneDevice()
@@ -999,7 +1017,7 @@ export default function Page() {
 
         <div className="flex flex-wrap gap-2">
           <span className="rounded-full bg-white/12 px-3 py-1 text-sm">
-            {detections.length === 1 ? "Full outfit detected" : score.verdict === "Show top and bottom" ? "Show top and bottom" : "Waiting for full outfit"}
+            {score.overall > 0 ? "Full outfit detected" : detections.length ? "Person detected" : score.verdict === "Show top and bottom" ? "Show top and bottom" : "Waiting for full outfit"}
           </span>
         </div>
         <p className="mt-3 text-xs text-white/60">

@@ -178,25 +178,28 @@ def estimate_person_box(image):
     width, height = image.size
     yolo_people = detect_people_with_yolo(image)
     if yolo_people is not None:
-        if len(yolo_people) != 1:
-            return None, 0.0
+        people = []
+        for person in yolo_people:
+            x1, y1, x2, y2 = person["box"]
+            clamped_box = [
+                float(clamp(x1, 0, width - 1)),
+                float(clamp(y1, 0, height - 1)),
+                float(clamp(x2, x1 + 1, width)),
+                float(clamp(y2, y1 + 1, height)),
+            ]
+            people.append({"confidence": person["confidence"], "box": clamped_box})
 
-        yolo_box = yolo_people[0]["box"]
-        yolo_confidence = yolo_people[0]["confidence"]
-        x1, y1, x2, y2 = yolo_box
-        return [
-            float(clamp(x1, 0, width - 1)),
-            float(clamp(y1, 0, height - 1)),
-            float(clamp(x2, x1 + 1, width)),
-            float(clamp(y2, y1 + 1, height)),
-        ], yolo_confidence
+        if len(people) != 1:
+            return None, 0.0, people
+
+        return people[0]["box"], people[0]["confidence"], people
 
     arr = np.asarray(image.convert("RGB"), dtype=np.float32)
     gray = arr.mean(axis=2)
     image_contrast = float(gray.std())
 
     if image_contrast < 6:
-        return None, 0.0
+        return None, 0.0, []
 
     border = np.concatenate(
         [
@@ -217,7 +220,7 @@ def estimate_person_box(image):
     yy, xx = np.where(mask)
     foreground_ratio = len(xx) / float(width * height)
     if foreground_ratio < 0.015 or foreground_ratio > 0.72:
-        return None, 0.0
+        return None, 0.0, []
 
     component_box, component_area = largest_component_box(mask)
     if component_box is not None and component_area > width * height * 0.025:
@@ -229,7 +232,7 @@ def estimate_person_box(image):
         active_rows = np.where(row_hits > width * 0.018)[0]
 
         if len(active_cols) < width * 0.08 or len(active_rows) < height * 0.12:
-            return None, 0.0
+            return None, 0.0, []
 
         x1 = int(active_cols.min())
         x2 = int(active_cols.max())
@@ -244,7 +247,7 @@ def estimate_person_box(image):
     y2 = clamp(y2 + pad_y, y1 + 1, height)
 
     if (x2 - x1) < width * 0.12 or (y2 - y1) < height * 0.18:
-        return None, 0.0
+        return None, 0.0, []
 
     box_width = x2 - x1
     box_height = y2 - y1
@@ -257,9 +260,10 @@ def estimate_person_box(image):
         looks_like_person = box_height >= height * 0.5 and box_width >= width * 0.14 and box_height > box_width * 0.85
 
     if not looks_like_person or foreground_density < 0.08:
-        return None, 0.0
+        return None, 0.0, []
 
-    return [float(x1), float(y1), float(x2), float(y2)], 0.72
+    box = [float(x1), float(y1), float(x2), float(y2)]
+    return box, 0.72, [{"confidence": 0.72, "box": box}]
 
 
 def lighting_score(image):
@@ -358,6 +362,19 @@ def item_regions(person_crop, person_box):
     return detections, colors
 
 
+def person_detection(box, confidence, color="#38bdf8"):
+    x1, y1, x2, y2 = box
+    return {
+        "label": "person",
+        "confidence": round(float(confidence), 2),
+        "x": float(x1),
+        "y": float(y1),
+        "w": float(x2 - x1),
+        "h": float(y2 - y1),
+        "color": color,
+    }
+
+
 def verdict(overall):
     if overall >= 86:
         return "Very cohesive"
@@ -401,9 +418,20 @@ def analyze(image_path):
     width, height = image.size
     lighting = lighting_score(image)
     lighting_pct = int(round(lighting * 100))
-    box, confidence = estimate_person_box(image)
+    box, confidence, people = estimate_person_box(image)
 
     if box is None:
+        if people:
+            return {
+                "personDetected": True,
+                "personCount": len(people),
+                "image": {"width": width, "height": height},
+                "detections": [person_detection(person["box"], person["confidence"]) for person in people],
+                "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": 0, "verdict": "One person at a time"},
+                "fitContext": "Position one full outfit in frame",
+                "recommendation": "",
+            }
+
         return {
             "personDetected": False,
             "personCount": 0,
@@ -449,16 +477,16 @@ def analyze(image_path):
 
     if not has_top_and_bottom:
         return {
-            "personDetected": False,
-            "personCount": 0,
+            "personDetected": True,
+            "personCount": 1,
             "image": {"width": width, "height": height},
-            "detections": [],
+            "detections": [person_detection(box, confidence)],
             "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": 0, "verdict": "Show top and bottom"},
             "fitContext": "Move back to show outfit",
             "recommendation": "",
         }
 
-    _, colors = item_regions(person_crop, box)
+    clothing_detections, colors = item_regions(person_crop, box)
     harmony = harmony_score(colors)
     compatibility = compatibility_score(colors)
     overall = int(round(((harmony * 0.4) + (compatibility * 0.45) + (lighting * 0.15)) * 100))
@@ -469,17 +497,7 @@ def analyze(image_path):
         "personDetected": True,
         "personCount": 1,
         "image": {"width": width, "height": height},
-        "detections": [
-            {
-                "label": "person",
-                "confidence": round(float(confidence), 2),
-                "x": x1,
-                "y": y1,
-                "w": x2 - x1,
-                "h": y2 - y1,
-                "color": "#ffffff",
-            }
-        ],
+        "detections": [person_detection(box, confidence), *clothing_detections],
         "score": {
             "overall": overall,
             "colorHarmony": harmony_pct,

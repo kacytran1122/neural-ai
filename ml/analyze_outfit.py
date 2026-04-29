@@ -309,6 +309,19 @@ def item_regions(person_crop, person_box):
     return detections, colors
 
 
+def person_detection(box, confidence, color="#38bdf8"):
+    x1, y1, x2, y2 = box
+    return {
+        "label": "person",
+        "confidence": round(float(confidence), 3),
+        "x": float(x1),
+        "y": float(y1),
+        "w": float(x2 - x1),
+        "h": float(y2 - y1),
+        "color": color,
+    }
+
+
 def recommendation(overall, harmony, compatibility, lighting):
     tips = []
     weakest = min(
@@ -377,10 +390,10 @@ def analyze(image_path):
     # Multiple people detected - return early with no scoring
     if len(people) > 1:
         return {
-            "personDetected": False,
+            "personDetected": True,
             "personCount": len(people),
             "image": {"width": width, "height": height},
-            "detections": [],
+            "detections": [person_detection(person["box"], person["confidence"]) for person in people],
             "score": {
                 "overall": 0,
                 "colorHarmony": 0,
@@ -409,10 +422,10 @@ def analyze(image_path):
 
     if not full_outfit_visible:
         return {
-            "personDetected": False,
-            "personCount": 0,
+            "personDetected": True,
+            "personCount": 1,
             "image": {"width": width, "height": height},
-            "detections": [],
+            "detections": [person_detection((x1, y1, x2, y2), confidence)],
             "score": {
                 "overall": 0,
                 "colorHarmony": 0,
@@ -441,17 +454,7 @@ def analyze(image_path):
         "personDetected": True,
         "personCount": 1,
         "image": {"width": width, "height": height},
-        "detections": [
-            {
-                "label": "person",
-                "confidence": round(float(confidence), 3),
-                "x": x1,
-                "y": y1,
-                "w": x2 - x1,
-                "h": y2 - y1,
-                "color": "#ffffff",
-            }
-        ],
+        "detections": [person_detection((x1, y1, x2, y2), confidence), *clothing_detections],
         "score": {
             "overall": overall,
             "colorHarmony": harmony_pct,
