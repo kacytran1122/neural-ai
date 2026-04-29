@@ -106,14 +106,15 @@ const scoreCompatibility = (colors: [number, number, number][]) => {
   return contrast * 0.3 + saturationControl * 0.32 + paletteIntent * 0.38
 }
 
-const localRecommendation = (overall: number, harmony: number, compatibility: number, lighting: number) => {
+const localRecommendation = (overall: number, harmony: number, compatibility: number, lighting: number, pose: "upright" | "reclined") => {
   const tips: string[] = []
-  if (lighting < 68) tips.push("Move into brighter, even lighting so Fitza can read the outfit more clearly.")
-  if (harmony < 74) tips.push("Repeat one color across the outfit so the look feels more connected.")
-  if (compatibility < 74) tips.push("Balance the outfit with one cleaner piece and one more relaxed piece.")
-  if (overall >= 86) tips.push("The outfit feels cohesive. A small accessory can make it feel even more intentional.")
-  else if (overall < 66) tips.push("Try one stronger anchor piece, like cleaner shoes, a jacket, or a more intentional color repeat.")
-  return tips.length ? tips.join(" ") : "The outfit works well. Shoes or outerwear can be the strongest finishing detail."
+  const poseNote = pose === "reclined" ? "From this reclined angle, " : ""
+  if (lighting < 68) tips.push(`${poseNote}your outfit is hard to read. Move toward softer, brighter light so the colors look more accurate.`)
+  if (harmony < 74) tips.push(`Your colors are the weakest part of this look. Repeat one visible color from the top or bottom to make the outfit feel connected.`)
+  if (compatibility < 74) tips.push(`Your pieces need a clearer balance. Pair the relaxed item with something cleaner, like structured pants, a sharper jacket, or simpler shoes.`)
+  if (overall >= 86) tips.push(`This look is already cohesive. Keep the main pieces and add one small accessory in the same color family.`)
+  else if (overall < 66) tips.push(`This look needs one stronger anchor piece. Try changing either the pants, shoes, or outer layer before changing everything.`)
+  return tips.length ? tips.join(" ") : "This outfit reads well on camera. Keep the color balance and finish it with shoes or outerwear that matches the strongest color already visible."
 }
 
 const localVerdict = (overall: number) => {
@@ -168,7 +169,7 @@ const averageBorderColor = (image: ImageData): [number, number, number] => {
   return [r / regions.length, g / regions.length, b / regions.length]
 }
 
-const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null): AnalyzeResponse | null => {
+const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: "user" | "environment"): AnalyzeResponse | null => {
   if (!canvas?.width || !canvas.height) return null
   const context = canvas.getContext("2d", { willReadFrequently: true })
   if (!context) return null
@@ -222,7 +223,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null): AnalyzeResponse
       detections: [],
       score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting, verdict: "No person detected" },
       fitContext: "No person detected",
-      recommendation: "Point the camera at one full person so Fitza can analyze the outfit.",
+      recommendation: "",
     }
   }
 
@@ -235,6 +236,23 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null): AnalyzeResponse
   const width = right - x
   const height = bottom - y
   const isReclined = width > height * 1.15
+  const coverageRatio = isReclined ? width / canvas.width : height / canvas.height
+  const crossAxisRatio = isReclined ? height / canvas.height : width / canvas.width
+  const bottomVisible = isReclined ? right > canvas.width * 0.64 : bottom > canvas.height * 0.66
+  const minimumCoverage = cameraMode === "user" ? 0.62 : 0.56
+  const hasTopAndBottom = coverageRatio >= minimumCoverage && crossAxisRatio >= 0.2 && bottomVisible
+
+  if (!hasTopAndBottom) {
+    return {
+      personDetected: true,
+      personCount: 1,
+      image: { width: canvas.width, height: canvas.height },
+      detections: [{ label: "person", confidence: hasForeground ? 0.72 : 0.55, x, y, w: width, h: height, color: "#38bdf8" }],
+      score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting, verdict: "Show top and bottom" },
+      fitContext: "Move back to show outfit",
+      recommendation: "Fitza can see a person, but needs both your top and bottom in frame before scoring.",
+    }
+  }
 
   const colors: [number, number, number][] = isReclined
     ? [
@@ -258,7 +276,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null): AnalyzeResponse
     detections: [{ label: "person", confidence: hasForeground ? 0.72 : 0.55, x, y, w: width, h: height, color: "#38bdf8" }],
     score: { overall, colorHarmony: harmony, compatibility, lighting, verdict: localVerdict(overall) },
     fitContext: isReclined ? "Reclined outfit analysis" : "Live outfit analysis",
-    recommendation: localRecommendation(overall, harmony, compatibility, lighting),
+    recommendation: localRecommendation(overall, harmony, compatibility, lighting, isReclined ? "reclined" : "upright"),
   }
 }
 
@@ -363,7 +381,7 @@ export default function Page() {
       setRecommendation(result.recommendation)
       setAnalysisError("")
     } catch {
-      const localResult = analyzeCanvasLocally(captureCanvasRef.current)
+      const localResult = analyzeCanvasLocally(captureCanvasRef.current, cameraMode)
       if (localResult) {
         const boxes =
           localResult.personDetected && localResult.personCount === 1
@@ -403,7 +421,7 @@ export default function Page() {
       requestInFlight.current = false
       setIsAnalyzing(false)
     }
-  }, [captureFrame])
+  }, [cameraMode, captureFrame])
 
   const drawDetections = useCallback(() => {
     const video = videoRef.current
@@ -765,8 +783,9 @@ export default function Page() {
             type="button"
             aria-label="Show outfit recommendation"
             title="Show outfit recommendation"
+            disabled={!recommendation}
             onClick={() => setShowRecommendation((current) => !current)}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sky-400 text-black transition hover:bg-sky-300"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sky-400 text-black transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:bg-white/20 disabled:text-white/40"
           >
             <HelpCircle size={22} />
           </button>
@@ -778,7 +797,7 @@ export default function Page() {
           <ScoreMeter label="Lighting" value={score.lighting} />
         </div>
 
-        {showRecommendation && (
+        {showRecommendation && recommendation && (
           <div className="mt-4 rounded-lg bg-white/10 p-4">
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-sky-200">
               <Sparkles size={16} />

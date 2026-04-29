@@ -272,20 +272,21 @@ def verdict(overall):
     return "Needs balance"
 
 
-def recommendation(overall, harmony, compatibility, lighting):
+def recommendation(overall, harmony, compatibility, lighting, pose):
     tips = []
+    pose_note = "From this reclined angle, " if pose == "reclined" else ""
     if lighting < 68:
-        tips.append("Move into brighter, even lighting so Fitza can read the outfit more clearly.")
+        tips.append(f"{pose_note}your outfit is hard to read. Move toward softer, brighter light so the colors look more accurate.")
     if harmony < 74:
-        tips.append("Repeat one color across the outfit so the look feels more connected.")
+        tips.append("Your colors are the weakest part of this look. Repeat one visible color from the top or bottom to make the outfit feel connected.")
     if compatibility < 74:
-        tips.append("Balance the outfit by pairing one relaxed piece with one cleaner, more structured piece.")
+        tips.append("Your pieces need a clearer balance. Pair the relaxed item with something cleaner, like structured pants, a sharper jacket, or simpler shoes.")
     if overall >= 86:
-        tips.append("The outfit feels cohesive. A small accessory can make it feel even more intentional.")
+        tips.append("This look is already cohesive. Keep the main pieces and add one small accessory in the same color family.")
     elif overall < 66:
-        tips.append("Try one stronger anchor piece, like cleaner shoes, a jacket, or a more intentional color repeat.")
+        tips.append("This look needs one stronger anchor piece. Try changing either the pants, shoes, or outer layer before changing everything.")
     if not tips:
-        tips.append("The outfit works well. Shoes or outerwear can be the strongest finishing detail.")
+        tips.append("This outfit reads well on camera. Keep the color balance and finish it with shoes or outerwear that matches the strongest color already visible.")
     return " ".join(tips)
 
 
@@ -304,10 +305,39 @@ def analyze(image_path):
             "detections": [],
             "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": lighting_pct, "verdict": "No person detected"},
             "fitContext": "No person detected",
-            "recommendation": "Point the camera at one full person so Fitza can analyze the outfit.",
+            "recommendation": "",
         }
 
     x1, y1, x2, y2 = box
+    box_width = x2 - x1
+    box_height = y2 - y1
+    is_reclined = box_width > box_height * 1.15
+    coverage_ratio = box_width / width if is_reclined else box_height / height
+    cross_axis_ratio = box_height / height if is_reclined else box_width / width
+    bottom_visible = x2 > width * 0.64 if is_reclined else y2 > height * 0.66
+    has_top_and_bottom = coverage_ratio >= 0.56 and cross_axis_ratio >= 0.2 and bottom_visible
+
+    if not has_top_and_bottom:
+        return {
+            "personDetected": True,
+            "personCount": 1,
+            "image": {"width": width, "height": height},
+            "detections": [
+                {
+                    "label": "person",
+                    "confidence": round(float(confidence), 2),
+                    "x": x1,
+                    "y": y1,
+                    "w": box_width,
+                    "h": box_height,
+                    "color": "#ffffff",
+                }
+            ],
+            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": lighting_pct, "verdict": "Show top and bottom"},
+            "fitContext": "Move back to show outfit",
+            "recommendation": "Fitza can see a person, but needs both your top and bottom in frame before scoring.",
+        }
+
     person_crop = image.crop((int(x1), int(y1), int(x2), int(y2)))
     _, colors = item_regions(person_crop, box)
     harmony = harmony_score(colors)
@@ -338,8 +368,8 @@ def analyze(image_path):
             "lighting": lighting_pct,
             "verdict": verdict(overall),
         },
-        "fitContext": "Person detected",
-        "recommendation": recommendation(overall, harmony_pct, compatibility_pct, lighting_pct),
+        "fitContext": "Reclined outfit analysis" if is_reclined else "Live outfit analysis",
+        "recommendation": recommendation(overall, harmony_pct, compatibility_pct, lighting_pct, "reclined" if is_reclined else "upright"),
     }
 
 
