@@ -127,7 +127,8 @@ export default function Page() {
 
       if (!response.ok) {
         const details = await response.json().catch(() => null)
-        throw new Error(details?.error || `Analyzer returned ${response.status}`)
+        const serverError = details?.error || details?.message || ""
+        throw new Error(serverError.toLowerCase().includes("log in") ? "Fitza analyzer is updating. Please try again in a moment." : serverError || `Analyzer returned ${response.status}`)
       }
 
       const result = (await response.json()) as AnalyzeResponse

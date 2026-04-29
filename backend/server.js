@@ -4,24 +4,15 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
-const crypto = require("crypto");
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 const UPLOAD_DIR = path.join(__dirname, "uploads");
-const DATA_DIR = path.join(__dirname, "data");
-const USERS_FILE = path.join(DATA_DIR, "users.json");
 const ANALYZER_PATH = path.join(__dirname, "..", "ml", "analyze_outfit.py");
 const LIGHT_ANALYZER_PATH = path.join(__dirname, "..", "ml", "analyze_outfit_light.py");
 const PYTHON_BIN = process.env.PYTHON_BIN || "python";
-const TOKEN_SECRET = process.env.TOKEN_SECRET || "fitza-local-dev-secret";
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-fs.mkdirSync(DATA_DIR, { recursive: true });
-
-if (!fs.existsSync(USERS_FILE)) {
-  fs.writeFileSync(USERS_FILE, JSON.stringify({ users: [] }, null, 2));
-}
 
 // Middleware
 app.use(cors());
@@ -44,76 +35,6 @@ const storage = multer.diskStorage({
   },
 });
 const upload = multer({ storage });
-
-function readUsers() {
-  return JSON.parse(fs.readFileSync(USERS_FILE, "utf8"));
-}
-
-function writeUsers(data) {
-  fs.writeFileSync(USERS_FILE, JSON.stringify(data, null, 2));
-}
-
-function normalizeEmail(email) {
-  return String(email || "").trim().toLowerCase();
-}
-
-function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
-  const hash = crypto.pbkdf2Sync(password, salt, 120000, 64, "sha512").toString("hex");
-  return { salt, hash };
-}
-
-function verifyPassword(password, user) {
-  const { hash } = hashPassword(password, user.salt);
-  return crypto.timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(user.passwordHash, "hex"));
-}
-
-function createToken(user) {
-  const payload = Buffer.from(
-    JSON.stringify({
-      id: user.id,
-      email: user.email,
-      exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
-    })
-  ).toString("base64url");
-  const signature = crypto.createHmac("sha256", TOKEN_SECRET).update(payload).digest("base64url");
-  return `${payload}.${signature}`;
-}
-
-function verifyToken(token) {
-  if (!token || !token.includes(".")) return null;
-  const [payload, signature] = token.split(".");
-  const expected = crypto.createHmac("sha256", TOKEN_SECRET).update(payload).digest("base64url");
-
-  if (signature.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
-
-  const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-  if (!data.exp || Date.now() > data.exp) return null;
-  return data;
-}
-
-function requireAuth(req, res, next) {
-  const header = req.headers.authorization || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const session = verifyToken(token);
-
-  if (!session) {
-    return res.status(401).json({ error: "Please log in first" });
-  }
-
-  req.user = session;
-  next();
-}
-
-function publicUser(user) {
-  return {
-    id: user.id,
-    name: user.name,
-    role: user.role || "",
-    location: user.location || "",
-    email: user.email,
-  };
-}
 
 function runPythonAnalyzer(scriptPath, imagePath) {
   return new Promise((resolve, reject) => {
@@ -162,71 +83,7 @@ async function analyzeOutfit(imagePath) {
 
 // Health check
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", message: "Fitza AI backend is running" });
-});
-
-app.post("/api/auth/signup", (req, res) => {
-  const name = String(req.body.name || "").trim();
-  const role = String(req.body.role || "").trim();
-  const location = String(req.body.location || "").trim();
-  const email = normalizeEmail(req.body.email);
-  const password = String(req.body.password || "");
-
-  if (!name || !email || password.length < 6) {
-    return res.status(400).json({ error: "Name, valid email, and 6+ character password are required" });
-  }
-
-  const data = readUsers();
-  if (data.users.some((user) => user.email === email)) {
-    return res.status(409).json({ error: "An account with this email already exists" });
-  }
-
-  const { salt, hash } = hashPassword(password);
-  const user = {
-    id: crypto.randomUUID(),
-    name,
-    role,
-    location,
-    email,
-    salt,
-    passwordHash: hash,
-    createdAt: new Date().toISOString(),
-  };
-
-  data.users.push(user);
-  writeUsers(data);
-
-  res.status(201).json({
-    token: createToken(user),
-    user: publicUser(user),
-  });
-});
-
-app.post("/api/auth/login", (req, res) => {
-  const email = normalizeEmail(req.body.email);
-  const password = String(req.body.password || "");
-  const data = readUsers();
-  const user = data.users.find((entry) => entry.email === email);
-
-  if (!user || !verifyPassword(password, user)) {
-    return res.status(401).json({ error: "Email or password is incorrect" });
-  }
-
-  res.json({
-    token: createToken(user),
-    user: publicUser(user),
-  });
-});
-
-app.get("/api/auth/me", requireAuth, (req, res) => {
-  const data = readUsers();
-  const user = data.users.find((entry) => entry.id === req.user.id);
-
-  if (!user) {
-    return res.status(401).json({ error: "Session user no longer exists" });
-  }
-
-  res.json({ user: publicUser(user) });
+  res.json({ status: "ok", authRequired: false, message: "Fitza AI backend is running" });
 });
 
 // Image upload only

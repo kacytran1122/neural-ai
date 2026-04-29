@@ -9,8 +9,6 @@ services:
     envVars:
       - key: PYTHON_BIN
         value: python3
-      - key: TOKEN_SECRET
-        generateValue: true
 
   - type: web
     name: neural-ai-web
