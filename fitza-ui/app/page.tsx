@@ -89,6 +89,8 @@ const isNewRecommendationSubject = (previous: RecommendationSubject | null, curr
   return centerShift >= SUBJECT_CENTER_SHIFT_THRESHOLD || sizeShift >= SUBJECT_SIZE_SHIFT_THRESHOLD || styleShift >= SUBJECT_STYLE_SHIFT_THRESHOLD
 }
 
+const uniqueRecommendation = (tips: string[]) => Array.from(new Set(tips)).join(" ")
+
 const isPhoneDevice = () => {
   if (typeof navigator === "undefined" || typeof window === "undefined") return false
   const phoneUserAgent = /Android|iPhone|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent)
@@ -162,12 +164,25 @@ const scoreCompatibility = (colors: [number, number, number][]) => {
 const localRecommendation = (overall: number, harmony: number, compatibility: number, lighting: number, pose: "upright" | "reclined") => {
   const tips: string[] = []
   const poseNote = pose === "reclined" ? "From this reclined angle, " : ""
-  if (lighting < 68) tips.push(`${poseNote}your outfit is hard to read. Move toward softer, brighter light so the colors look more accurate.`)
-  if (harmony < 74) tips.push(`Your colors are the weakest part of this look. Repeat one visible color from the top or bottom to make the outfit feel connected.`)
-  if (compatibility < 74) tips.push(`Your pieces need a clearer balance. Pair the relaxed item with something cleaner, like more structured pants, a sharper jacket, or a simpler outer layer.`)
-  if (overall >= 86) tips.push(`This look is already cohesive. Keep the main pieces and add one small accessory in the same color family.`)
-  else if (overall < 66) tips.push(`This look needs one stronger anchor piece. Try changing either the pants, top layer, or outer layer before changing everything.`)
-  return tips.length ? tips.join(" ") : "This outfit reads well on camera. Keep the color balance and finish it with an accessory or outer layer that matches the strongest color already visible."
+  const weakest = [
+    { key: "color", value: harmony },
+    { key: "compatibility", value: compatibility },
+    { key: "lighting", value: lighting },
+  ].sort((a, b) => a.value - b.value)[0]
+
+  if (overall >= 86) {
+    tips.push(`This look is already cohesive at ${overall}/100. Keep the main pieces and add one small accessory that repeats the strongest visible color.`)
+  } else if (weakest.key === "color") {
+    tips.push(`Color harmony is the piece to improve first at ${harmony}/100. Repeat one visible color from the top, bottom, or shoes so the outfit feels more connected.`)
+  } else if (weakest.key === "compatibility") {
+    tips.push(`Item compatibility is the main opportunity at ${compatibility}/100. Balance the relaxed piece with something cleaner, like structured pants, a sharper jacket, or a simpler outer layer.`)
+  } else {
+    const lightingLead = poseNote ? `${poseNote}lighting` : "Lighting"
+    tips.push(`${lightingLead} is holding the read back at ${lighting}/100. Move toward softer, brighter light before changing the outfit itself.`)
+  }
+
+  if (overall < 66) tips.push(`Keep the change focused: swap one anchor piece first, then rescan before changing the whole look.`)
+  return uniqueRecommendation(tips)
 }
 
 const localVerdict = (overall: number) => {
@@ -279,8 +294,8 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
       personCount: 0,
       image: { width: canvas.width, height: canvas.height },
       detections: [],
-      score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting, verdict: "No person detected" },
-      fitContext: "No person detected",
+      score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting, verdict: "Waiting for full outfit" },
+      fitContext: "Position full outfit in frame",
       recommendation: "",
     }
   }
@@ -360,6 +375,7 @@ export default function Page() {
   const requestInFlight = useRef(false)
   const displayedScore = useRef<OutfitScore | null>(null)
   const recommendationSubject = useRef<RecommendationSubject | null>(null)
+  const lastRecommendation = useRef("")
 
   const [detections, setDetections] = useState<Detection[]>([])
   const [score, setScore] = useState<OutfitScore>({
@@ -369,8 +385,8 @@ export default function Page() {
     lighting: 0,
     verdict: "Scanning",
   })
-  const [fitContext, setFitContext] = useState("Position one person in frame")
-  const [recommendation, setRecommendation] = useState("Position one full outfit in view so Fitza can complete a detailed analysis.")
+  const [fitContext, setFitContext] = useState("Position full outfit in frame")
+  const [recommendation, setRecommendation] = useState("")
   const [showRecommendation, setShowRecommendation] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [analysisError, setAnalysisError] = useState("")
@@ -419,6 +435,7 @@ export default function Page() {
     if (!boxes.length || result.score.overall <= 0) {
       displayedScore.current = null
       recommendationSubject.current = null
+      lastRecommendation.current = ""
       setScore(result.score)
       setRecommendation("")
       setShowRecommendation(false)
@@ -426,8 +443,9 @@ export default function Page() {
     }
 
     const nextSubject = getRecommendationSubject(result, boxes[0])
-    if (isNewRecommendationSubject(recommendationSubject.current, nextSubject)) {
+    if (isNewRecommendationSubject(recommendationSubject.current, nextSubject) && result.recommendation !== lastRecommendation.current) {
       recommendationSubject.current = nextSubject
+      lastRecommendation.current = result.recommendation
       setRecommendation(result.recommendation)
     }
 
@@ -494,6 +512,7 @@ export default function Page() {
         analysisImageSize.current = null
         displayedScore.current = null
         recommendationSubject.current = null
+        lastRecommendation.current = ""
         setDetections([])
         setScore({
           overall: 0,
@@ -503,7 +522,7 @@ export default function Page() {
           verdict: "Camera unavailable",
         })
         setFitContext("Camera frame unavailable")
-        setAnalysisError("Allow camera access and point Fitza at one person.")
+        setAnalysisError("Allow camera access and show one full outfit.")
       }
     } finally {
       window.clearTimeout(timeout)
@@ -586,6 +605,7 @@ export default function Page() {
     analysisImageSize.current = null
     displayedScore.current = null
     recommendationSubject.current = null
+    lastRecommendation.current = ""
     setDetections([])
     setScore({
       overall: 0,
@@ -618,7 +638,7 @@ export default function Page() {
           videoRef.current.srcObject = cameraStream
           void videoRef.current.play().catch(() => {})
         }
-        setFitContext("Position one person in frame")
+        setFitContext("Position full outfit in frame")
       })
       .catch(() => {
         setFitContext("Camera permission needed")
@@ -876,7 +896,7 @@ export default function Page() {
 
         <div className="flex flex-wrap gap-2">
           <span className="rounded-full bg-white/12 px-3 py-1 text-sm">
-            {detections.length === 1 ? "Full outfit detected" : score.verdict === "Show top and bottom" ? "Show top and bottom" : "Waiting for one person"}
+            {detections.length === 1 ? "Full outfit detected" : score.verdict === "Show top and bottom" ? "Show top and bottom" : "Waiting for full outfit"}
           </span>
         </div>
         <p className="mt-3 text-xs text-white/60">
@@ -909,7 +929,7 @@ export default function Page() {
 
         <div className="grid grid-cols-3 gap-3">
           <ScoreMeter label="Color harmony" value={score.colorHarmony} />
-          <ScoreMeter label="Compatibility" value={score.compatibility} />
+          <ScoreMeter label="Item compatibility" value={score.compatibility} />
           <ScoreMeter label="Lighting" value={score.lighting} />
         </div>
 

@@ -263,17 +263,28 @@ def item_regions(person_crop, person_box):
 
 def recommendation(overall, harmony, compatibility, lighting):
     tips = []
-    if lighting < 68:
-        tips.append("Move into brighter, even lighting so Fitza can read the outfit more clearly.")
-    if harmony < 74:
-        tips.append("Repeat one color from the top or shoes so the palette feels more connected.")
-    if compatibility < 74:
-        tips.append("Balance the silhouette by mixing one fitted piece with one relaxed piece.")
+    weakest = min(
+        [
+            ("color", harmony),
+            ("compatibility", compatibility),
+            ("lighting", lighting),
+        ],
+        key=lambda item: item[1],
+    )[0]
+
     if overall >= 86:
-        tips.append("The outfit is cohesive; a small accessory in the same color family would polish it.")
-    if not tips:
-        tips.append("The outfit works well. Shoes or outerwear can be the strongest finishing detail.")
-    return " ".join(tips)
+        tips.append(f"This look is already cohesive at {overall}/100. Keep the main pieces and add one small accessory that repeats the strongest visible color.")
+    elif weakest == "color":
+        tips.append(f"Color harmony is the piece to improve first at {harmony}/100. Repeat one visible color from the top, bottom, or shoes so the outfit feels more connected.")
+    elif weakest == "compatibility":
+        tips.append(f"Item compatibility is the main opportunity at {compatibility}/100. Balance the relaxed piece with something cleaner, like structured pants, a sharper jacket, or a simpler outer layer.")
+    else:
+        tips.append(f"Lighting is holding the read back at {lighting}/100. Move toward softer, brighter light before changing the outfit itself.")
+
+    if overall < 66:
+        tips.append("Keep the change focused: swap one anchor piece first, then rescan before changing the whole look.")
+
+    return " ".join(dict.fromkeys(tips))
 
 
 def verdict(overall):
@@ -304,10 +315,10 @@ def analyze(image_path):
                 "colorHarmony": 0,
                 "compatibility": 0,
                 "lighting": lighting_pct,
-                "verdict": "No person detected",
+                "verdict": "Waiting for full outfit",
             },
-            "fitContext": "No person detected",
-            "recommendation": "Point the camera at one full person so Fitza can analyze the outfit.",
+            "fitContext": "Position full outfit in frame",
+            "recommendation": "",
         }
 
     if len(people) > 1:
@@ -321,10 +332,10 @@ def analyze(image_path):
                 "colorHarmony": 0,
                 "compatibility": 0,
                 "lighting": lighting_pct,
-                "verdict": "Multiple people detected",
+                "verdict": "Waiting for full outfit",
             },
-            "fitContext": "Frame only one person",
-            "recommendation": "Keep only one person in the camera frame so Fitza can score a single outfit.",
+            "fitContext": "Position one full outfit in frame",
+            "recommendation": "",
         }
 
     confidence = people[0]["confidence"]

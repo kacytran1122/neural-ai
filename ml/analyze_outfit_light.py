@@ -296,19 +296,29 @@ def verdict(overall):
 def recommendation(overall, harmony, compatibility, lighting, pose):
     tips = []
     pose_note = "From this reclined angle, " if pose == "reclined" else ""
-    if lighting < 68:
-        tips.append(f"{pose_note}your outfit is hard to read. Move toward softer, brighter light so the colors look more accurate.")
-    if harmony < 74:
-        tips.append("Your colors are the weakest part of this look. Repeat one visible color from the top or bottom to make the outfit feel connected.")
-    if compatibility < 74:
-        tips.append("Your pieces need a clearer balance. Pair the relaxed item with something cleaner, like structured pants, a sharper jacket, or a simpler outer layer.")
+    weakest = min(
+        [
+            ("color", harmony),
+            ("compatibility", compatibility),
+            ("lighting", lighting),
+        ],
+        key=lambda item: item[1],
+    )[0]
+
     if overall >= 86:
-        tips.append("This look is already cohesive. Keep the main pieces and add one small accessory in the same color family.")
-    elif overall < 66:
-        tips.append("This look needs one stronger anchor piece. Try changing either the pants, top layer, or outer layer before changing everything.")
-    if not tips:
-        tips.append("This outfit reads well on camera. Keep the color balance and finish it with an accessory or outer layer that matches the strongest color already visible.")
-    return " ".join(tips)
+        tips.append(f"This look is already cohesive at {overall}/100. Keep the main pieces and add one small accessory that repeats the strongest visible color.")
+    elif weakest == "color":
+        tips.append(f"Color harmony is the piece to improve first at {harmony}/100. Repeat one visible color from the top, bottom, or shoes so the outfit feels more connected.")
+    elif weakest == "compatibility":
+        tips.append(f"Item compatibility is the main opportunity at {compatibility}/100. Balance the relaxed piece with something cleaner, like structured pants, a sharper jacket, or a simpler outer layer.")
+    else:
+        lighting_lead = f"{pose_note}lighting" if pose_note else "Lighting"
+        tips.append(f"{lighting_lead} is holding the read back at {lighting}/100. Move toward softer, brighter light before changing the outfit itself.")
+
+    if overall < 66 and tips[-1] != "Keep the change focused: swap one anchor piece first, then rescan before changing the whole look.":
+        tips.append("Keep the change focused: swap one anchor piece first, then rescan before changing the whole look.")
+
+    return " ".join(dict.fromkeys(tips))
 
 
 def analyze(image_path):
@@ -324,8 +334,8 @@ def analyze(image_path):
             "personCount": 0,
             "image": {"width": width, "height": height},
             "detections": [],
-            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": lighting_pct, "verdict": "No person detected"},
-            "fitContext": "No person detected",
+            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": lighting_pct, "verdict": "Waiting for full outfit"},
+            "fitContext": "Position full outfit in frame",
             "recommendation": "",
         }
 
