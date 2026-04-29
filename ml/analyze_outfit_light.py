@@ -1,13 +1,71 @@
 import json
+import os
 import sys
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
+YOLO_PERSON_CLASS_ID = 0
+YOLO_MODEL_NAME = os.getenv("YOLO_MODEL_NAME", "yolov8n.pt")
+YOLO_MIN_PERSON_CONFIDENCE = float(os.getenv("YOLO_MIN_PERSON_CONFIDENCE", "0.4"))
+_YOLO_MODEL = None
+_YOLO_LOAD_FAILED = False
+
 
 def clamp(value, low, high):
     return max(low, min(high, value))
+
+
+def load_yolo_model():
+    global _YOLO_MODEL, _YOLO_LOAD_FAILED
+    if _YOLO_MODEL is not None:
+        return _YOLO_MODEL
+    if _YOLO_LOAD_FAILED:
+        return None
+
+    try:
+        from ultralytics import YOLO
+
+        _YOLO_MODEL = YOLO(YOLO_MODEL_NAME)
+        return _YOLO_MODEL
+    except Exception:
+        _YOLO_LOAD_FAILED = True
+        return None
+
+
+def detect_person_box_with_yolo(image):
+    model = load_yolo_model()
+    if model is None:
+        return None, 0.0
+
+    try:
+        results = model.predict(image, imgsz=640, conf=YOLO_MIN_PERSON_CONFIDENCE, verbose=False)
+    except Exception:
+        return None, 0.0
+
+    people = []
+    for result in results:
+        boxes = getattr(result, "boxes", None)
+        if boxes is None:
+            continue
+
+        for box in boxes:
+            class_id = int(box.cls[0])
+            confidence = float(box.conf[0])
+            if class_id != YOLO_PERSON_CLASS_ID or confidence < YOLO_MIN_PERSON_CONFIDENCE:
+                continue
+
+            x1, y1, x2, y2 = [float(value) for value in box.xyxy[0].tolist()]
+            area = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+            people.append((area, confidence, [x1, y1, x2, y2]))
+
+    if not people:
+        return None, 0.0
+
+    people.sort(reverse=True, key=lambda item: item[0])
+    _, confidence, person_box = people[0]
+    return person_box, confidence
 
 
 def rgb_to_hsv(rgb):
@@ -122,6 +180,16 @@ def largest_component_box(mask):
 
 def estimate_person_box(image):
     width, height = image.size
+    yolo_box, yolo_confidence = detect_person_box_with_yolo(image)
+    if yolo_box is not None:
+        x1, y1, x2, y2 = yolo_box
+        return [
+            float(clamp(x1, 0, width - 1)),
+            float(clamp(y1, 0, height - 1)),
+            float(clamp(x2, x1 + 1, width)),
+            float(clamp(y2, y1 + 1, height)),
+        ], yolo_confidence
+
     arr = np.asarray(image.convert("RGB"), dtype=np.float32)
     gray = arr.mean(axis=2)
     image_contrast = float(gray.std())

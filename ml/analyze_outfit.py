@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -11,9 +12,14 @@ from torchvision.transforms import functional as F
 
 
 PERSON_LABEL = 1
+YOLO_PERSON_CLASS_ID = 0
 MIN_PERSON_CONFIDENCE = 0.65
+YOLO_MIN_PERSON_CONFIDENCE = float(os.getenv("YOLO_MIN_PERSON_CONFIDENCE", "0.4"))
+YOLO_MODEL_NAME = os.getenv("YOLO_MODEL_NAME", "yolov8n.pt")
 CATEGORY_TO_ID = {"top": 0, "bottom": 1, "outerwear": 2, "dress": 3, "shoes": 4, "bag": 5, "accessory": 6}
 GNN_MODEL_PATH = Path(__file__).resolve().parents[1] / "item_compatibility_gnn.pth"
+_YOLO_MODEL = None
+_YOLO_LOAD_FAILED = False
 
 
 def clamp(value, low, high):
@@ -25,6 +31,23 @@ def load_model():
     model = fasterrcnn_resnet50_fpn(weights=weights, box_score_thresh=MIN_PERSON_CONFIDENCE)
     model.eval()
     return model
+
+
+def load_yolo_model():
+    global _YOLO_MODEL, _YOLO_LOAD_FAILED
+    if _YOLO_MODEL is not None:
+        return _YOLO_MODEL
+    if _YOLO_LOAD_FAILED:
+        return None
+
+    try:
+        from ultralytics import YOLO
+
+        _YOLO_MODEL = YOLO(YOLO_MODEL_NAME)
+        return _YOLO_MODEL
+    except Exception:
+        _YOLO_LOAD_FAILED = True
+        return None
 
 
 class GraphConv(nn.Module):
@@ -110,6 +133,31 @@ def gnn_compatibility_score(colors, labels):
 
 @torch.no_grad()
 def detect_people(image):
+    yolo_model = load_yolo_model()
+    if yolo_model is not None:
+        try:
+            results = yolo_model.predict(image, imgsz=640, conf=YOLO_MIN_PERSON_CONFIDENCE, verbose=False)
+            people = []
+            for result in results:
+                boxes = getattr(result, "boxes", None)
+                if boxes is None:
+                    continue
+
+                for box in boxes:
+                    class_id = int(box.cls[0])
+                    score = float(box.conf[0])
+                    if class_id != YOLO_PERSON_CLASS_ID or score < YOLO_MIN_PERSON_CONFIDENCE:
+                        continue
+
+                    x1, y1, x2, y2 = [float(value) for value in box.xyxy[0].tolist()]
+                    area = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+                    people.append((area, score, [x1, y1, x2, y2]))
+
+            people.sort(reverse=True, key=lambda item: item[0])
+            return [{"confidence": confidence, "box": box} for _, confidence, box in people]
+        except Exception:
+            pass
+
     model = load_model()
     tensor = F.to_tensor(image)
     prediction = model([tensor])[0]
