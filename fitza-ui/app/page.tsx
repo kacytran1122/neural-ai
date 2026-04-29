@@ -727,9 +727,24 @@ export default function Page() {
         setFitContext("Position full outfit in frame")
       })
       .catch((error) => {
-        const message = error instanceof DOMException && error.name === "NotAllowedError" ? "Camera permission was blocked." : "Camera could not start on this device."
+        let message = "Camera could not start on this device."
+        let details = "Check browser camera permissions and try again."
+        
+        if (error instanceof DOMException) {
+          if (error.name === "NotAllowedError") {
+            message = "Camera permission was blocked or denied."
+            details = "You need to allow camera access. Check your browser settings:\n• Chrome/Edge: Settings → Privacy → Site settings → Camera\n• Firefox: Settings → Privacy → Permissions → Camera\n• Safari: System Preferences → Security & Privacy → Camera"
+          } else if (error.name === "NotFoundError" || error.name === "DevicesNotFoundError") {
+            message = "No camera device found."
+            details = "Make sure your device has a camera and it's not being used by another app."
+          } else if (error.name === "NotReadableError") {
+            message = "Camera is already in use."
+            details = "Close other apps using the camera and try again."
+          }
+        }
+        
         setFitContext("Camera permission needed")
-        setAnalysisError(`${message} Check browser camera permissions and try again.`)
+        setAnalysisError(`${message}\n\n${details}`)
       })
 
     return () => {
