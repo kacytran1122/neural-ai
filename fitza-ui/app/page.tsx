@@ -98,10 +98,7 @@ const isPhoneDevice = () => {
   return phoneUserAgent || (navigator.maxTouchPoints > 1 && window.innerWidth <= 768)
 }
 
-const isCameraModeDisabled = (mode: CameraMode, isPhone: boolean | null) => {
-  if (isPhone === null) return false
-  return isPhone ? mode === "user" : mode === "environment"
-}
+const isCameraModeDisabled = (mode: CameraMode, isPhone: boolean | null) => mode === "user" && isPhone === null && false
 
 const rgbToHsv = ([r, g, b]: [number, number, number]) => {
   const red = r / 255
@@ -580,10 +577,10 @@ export default function Page() {
           colorHarmony: 0,
           compatibility: 0,
           lighting: 0,
-          verdict: "Camera unavailable",
+          verdict: "Waiting for full outfit",
         })
-        setFitContext("Camera frame unavailable")
-        setAnalysisError("Allow camera access and show one full outfit.")
+        setFitContext("Position full outfit in frame")
+        setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
       }
     } finally {
       window.clearTimeout(timeout)
@@ -680,15 +677,31 @@ export default function Page() {
     setFitContext("Starting camera")
     setAnalysisError("")
 
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setFitContext("Camera permission needed")
+      setAnalysisError("Open this page on localhost or HTTPS so the browser can use the camera.")
+      return
+    }
+
+    const preferredConstraints: MediaStreamConstraints = {
+      video: {
+        facingMode: { ideal: cameraMode },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    }
+    const fallbackConstraints: MediaStreamConstraints = {
+      video: {
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    }
+
     navigator.mediaDevices
-      .getUserMedia({
-        video: {
-          facingMode: { ideal: cameraMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      })
+      .getUserMedia(preferredConstraints)
+      .catch(() => navigator.mediaDevices.getUserMedia(fallbackConstraints))
       .then((cameraStream) => {
         if (cancelled) {
           cameraStream.getTracks().forEach((track) => track.stop())
@@ -697,12 +710,18 @@ export default function Page() {
         stream = cameraStream
         if (videoRef.current) {
           videoRef.current.srcObject = cameraStream
-          void videoRef.current.play().catch(() => {})
+          videoRef.current.muted = true
+          videoRef.current.playsInline = true
+          void videoRef.current.play().catch(() => {
+            setAnalysisError("Tap the video area if your browser paused the camera preview.")
+          })
         }
         setFitContext("Position full outfit in frame")
       })
-      .catch(() => {
+      .catch((error) => {
+        const message = error instanceof DOMException && error.name === "NotAllowedError" ? "Camera permission was blocked." : "Camera could not start on this device."
         setFitContext("Camera permission needed")
+        setAnalysisError(`${message} Check browser camera permissions and try again.`)
       })
 
     return () => {
