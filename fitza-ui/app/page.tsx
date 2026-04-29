@@ -43,6 +43,7 @@ const API_BASE =
 const ANALYSIS_REFRESH_MS = 1000
 const ANALYSIS_TIMEOUT_MS = 12000
 const MAX_ANALYSIS_FRAME_SIZE = 720
+const SCORE_UPDATE_THRESHOLD = 3
 const cameraModes = [
   { label: "Selfie", value: "user" },
   { label: "Back", value: "environment" },
@@ -289,6 +290,7 @@ export default function Page() {
   const renderBoxes = useRef<Detection[]>([])
   const analysisImageSize = useRef<{ width: number; height: number } | null>(null)
   const requestInFlight = useRef(false)
+  const displayedScore = useRef<OutfitScore | null>(null)
 
   const [detections, setDetections] = useState<Detection[]>([])
   const [score, setScore] = useState<OutfitScore>({
@@ -333,6 +335,32 @@ export default function Page() {
     })
   }, [])
 
+  const applyAnalysisResult = useCallback((result: AnalyzeResponse, boxes: Detection[]) => {
+    currentDetections.current = boxes
+    if (!boxes.length) renderBoxes.current = []
+    if (!renderBoxes.current.length) renderBoxes.current = boxes
+    analysisImageSize.current = result.image ?? null
+
+    setDetections(boxes)
+    setFitContext(result.fitContext)
+    setAnalysisError("")
+
+    if (!boxes.length || result.score.overall <= 0) {
+      displayedScore.current = null
+      setScore(result.score)
+      setRecommendation("")
+      setShowRecommendation(false)
+      return
+    }
+
+    const previous = displayedScore.current
+    if (!previous || Math.abs(result.score.overall - previous.overall) >= SCORE_UPDATE_THRESHOLD) {
+      displayedScore.current = result.score
+      setScore(result.score)
+      setRecommendation(result.recommendation)
+    }
+  }, [])
+
   const analyzeFrame = useCallback(async () => {
     if (requestInFlight.current) return
 
@@ -370,16 +398,7 @@ export default function Page() {
               .map((box) => ({ ...box, color: "#38bdf8" }))
           : []
 
-      currentDetections.current = boxes
-      if (!boxes.length) renderBoxes.current = []
-      if (!renderBoxes.current.length) renderBoxes.current = boxes
-      analysisImageSize.current = result.image ?? null
-
-      setDetections(boxes)
-      setScore(result.score)
-      setFitContext(result.fitContext)
-      setRecommendation(result.recommendation)
-      setAnalysisError("")
+      applyAnalysisResult(result, boxes)
     } catch {
       const localResult = analyzeCanvasLocally(captureCanvasRef.current, cameraMode)
       if (localResult) {
@@ -391,20 +410,12 @@ export default function Page() {
                 .map((box) => ({ ...box, color: "#38bdf8" }))
             : []
 
-        currentDetections.current = boxes
-        if (!boxes.length) renderBoxes.current = []
-        if (!renderBoxes.current.length) renderBoxes.current = boxes
-        analysisImageSize.current = localResult.image ?? null
-
-        setDetections(boxes)
-        setScore(localResult.score)
-        setFitContext(localResult.fitContext)
-        setRecommendation(localResult.recommendation)
-        setAnalysisError("")
+        applyAnalysisResult(localResult, boxes)
       } else {
         currentDetections.current = []
         renderBoxes.current = []
         analysisImageSize.current = null
+        displayedScore.current = null
         setDetections([])
         setScore({
           overall: 0,
@@ -421,7 +432,7 @@ export default function Page() {
       requestInFlight.current = false
       setIsAnalyzing(false)
     }
-  }, [cameraMode, captureFrame])
+  }, [applyAnalysisResult, cameraMode, captureFrame])
 
   const drawDetections = useCallback(() => {
     const video = videoRef.current
@@ -489,7 +500,17 @@ export default function Page() {
     currentDetections.current = []
     renderBoxes.current = []
     analysisImageSize.current = null
+    displayedScore.current = null
     setDetections([])
+    setScore({
+      overall: 0,
+      colorHarmony: 0,
+      compatibility: 0,
+      lighting: 0,
+      verdict: "Scanning",
+    })
+    setRecommendation("")
+    setShowRecommendation(false)
     setFitContext("Starting camera")
     setAnalysisError("")
 
