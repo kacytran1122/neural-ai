@@ -249,19 +249,20 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
 
   const image = context.getImageData(0, 0, canvas.width, canvas.height)
   const step = 6
+  const gridWidth = Math.ceil(canvas.width / step)
+  const gridHeight = Math.ceil(canvas.height / step)
+  const foregroundMask = new Uint8Array(gridWidth * gridHeight)
   let luminanceSum = 0
   let luminanceSquaredSum = 0
   let sampleCount = 0
-  let minX = canvas.width
-  let minY = canvas.height
-  let maxX = 0
-  let maxY = 0
   let foregroundSamples = 0
 
   const borderColor = averageBorderColor(image)
 
-  for (let y = 0; y < canvas.height; y += step) {
-    for (let x = 0; x < canvas.width; x += step) {
+  for (let gy = 0; gy < gridHeight; gy += 1) {
+    const y = Math.min(canvas.height - 1, gy * step)
+    for (let gx = 0; gx < gridWidth; gx += 1) {
+      const x = Math.min(canvas.width - 1, gx * step)
       const index = (y * canvas.width + x) * 4
       const r = image.data[index]
       const g = image.data[index + 1]
@@ -275,10 +276,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
       const channelSpread = Math.max(r, g, b) - Math.min(r, g, b)
       if (colorDistance > 34 || channelSpread > 42) {
         foregroundSamples += 1
-        minX = Math.min(minX, x)
-        maxX = Math.max(maxX, x)
-        minY = Math.min(minY, y)
-        maxY = Math.max(maxY, y)
+        foregroundMask[gy * gridWidth + gx] = 1
       }
     }
   }
@@ -289,14 +287,62 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
   const exposure = 1 - Math.min(1, Math.abs(mean - 135) / 135)
   const lighting = Math.round(clamp(exposure * 0.62 + Math.min(1, contrast / 62) * 0.38, 0, 1) * 100)
 
-  const sampledPixels = Math.max(1, Math.ceil(canvas.width / step) * Math.ceil(canvas.height / step))
+  const sampledPixels = Math.max(1, gridWidth * gridHeight)
   const foregroundRatio = foregroundSamples / sampledPixels
+
+  const visited = new Uint8Array(foregroundMask.length)
+  let best = { samples: 0, minGX: gridWidth, minGY: gridHeight, maxGX: 0, maxGY: 0 }
+  const queue: number[] = []
+
+  for (let index = 0; index < foregroundMask.length; index += 1) {
+    if (!foregroundMask[index] || visited[index]) continue
+
+    let head = 0
+    let samples = 0
+    let minGX = gridWidth
+    let minGY = gridHeight
+    let maxGX = 0
+    let maxGY = 0
+    visited[index] = 1
+    queue.length = 0
+    queue.push(index)
+
+    while (head < queue.length) {
+      const current = queue[head]
+      head += 1
+      const gx = current % gridWidth
+      const gy = Math.floor(current / gridWidth)
+      samples += 1
+      minGX = Math.min(minGX, gx)
+      maxGX = Math.max(maxGX, gx)
+      minGY = Math.min(minGY, gy)
+      maxGY = Math.max(maxGY, gy)
+
+      const neighbors = [current - 1, current + 1, current - gridWidth, current + gridWidth]
+      for (const next of neighbors) {
+        if (next < 0 || next >= foregroundMask.length || visited[next] || !foregroundMask[next]) continue
+        const nextGX = next % gridWidth
+        if (Math.abs(nextGX - gx) > 1) continue
+        visited[next] = 1
+        queue.push(next)
+      }
+    }
+
+    if (samples > best.samples) best = { samples, minGX, minGY, maxGX, maxGY }
+  }
+
+  const subjectForegroundRatio = best.samples / sampledPixels
+  const minX = best.minGX * step
+  const minY = best.minGY * step
+  const maxX = Math.min(canvas.width - 1, best.maxGX * step)
+  const maxY = Math.min(canvas.height - 1, best.maxGY * step)
   const hasForeground =
+    best.samples > 0 &&
     maxX > minX &&
     maxY > minY &&
-    (maxX - minX) * (maxY - minY) > canvas.width * canvas.height * 0.04 &&
-    foregroundRatio >= 0.035 &&
-    foregroundRatio <= 0.55
+    (maxX - minX) * (maxY - minY) > canvas.width * canvas.height * 0.035 &&
+    subjectForegroundRatio >= 0.018 &&
+    foregroundRatio <= 0.72
   if (!hasForeground || contrast < 8) {
     return {
       personDetected: false,
@@ -316,15 +362,15 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
   const width = right - x
   const height = bottom - y
   const boxAreaRatio = (width * height) / (canvas.width * canvas.height)
-  const foregroundDensity = foregroundRatio / Math.max(boxAreaRatio, 0.01)
+  const foregroundDensity = subjectForegroundRatio / Math.max(boxAreaRatio, 0.01)
   const isReclined = width > height * 1.15
   const coverageRatio = isReclined ? width / canvas.width : height / canvas.height
   const crossAxisRatio = isReclined ? height / canvas.height : width / canvas.width
-  const bottomVisible = isReclined ? right > canvas.width * 0.68 : bottom > canvas.height * 0.72
-  const minimumCoverage = cameraMode === "user" ? 0.62 : 0.56
+  const bottomVisible = isReclined ? right > canvas.width * 0.66 : bottom > canvas.height * 0.68
+  const minimumCoverage = cameraMode === "user" ? 0.54 : 0.5
   const subjectShapeLooksHuman = isReclined
     ? width / canvas.width >= 0.52 && height / canvas.height >= 0.2 && height / canvas.height <= 0.72
-    : height / canvas.height >= minimumCoverage && width / canvas.width >= 0.18 && height > width * 1.05
+    : height / canvas.height >= minimumCoverage && width / canvas.width >= 0.14 && height > width * 0.85
   const topRegion: [number, number, number, number] = isReclined
     ? [x + width * 0.12, y + height * 0.18, x + width * 0.42, y + height * 0.78]
     : [x + width * 0.16, y + height * 0.18, x + width * 0.84, y + height * 0.5]

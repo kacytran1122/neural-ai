@@ -147,7 +147,7 @@ def estimate_person_box(image):
 
     yy, xx = np.where(mask)
     foreground_ratio = len(xx) / float(width * height)
-    if foreground_ratio < 0.015 or foreground_ratio > 0.55:
+    if foreground_ratio < 0.015 or foreground_ratio > 0.72:
         return None, 0.0
 
     component_box, component_area = largest_component_box(mask)
@@ -185,7 +185,7 @@ def estimate_person_box(image):
     if is_reclined:
         looks_like_person = box_width >= width * 0.52 and height * 0.2 <= box_height <= height * 0.72
     else:
-        looks_like_person = box_height >= height * 0.56 and box_width >= width * 0.18 and box_height > box_width * 1.05
+        looks_like_person = box_height >= height * 0.5 and box_width >= width * 0.14 and box_height > box_width * 0.85
 
     if not looks_like_person or foreground_density < 0.08:
         return None, 0.0

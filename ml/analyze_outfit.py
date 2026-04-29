@@ -348,7 +348,7 @@ def analyze(image_path):
 
     box_width = x2 - x1
     box_height = y2 - y1
-    full_outfit_visible = box_height >= height * 0.56 and box_width >= width * 0.18 and box_height > box_width * 1.05 and y2 >= height * 0.72
+    full_outfit_visible = box_height >= height * 0.5 and box_width >= width * 0.14 and box_height > box_width * 0.85 and y2 >= height * 0.68
 
     if not full_outfit_visible:
         return {
