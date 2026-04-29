@@ -34,15 +34,15 @@ def load_yolo_model():
         return None
 
 
-def detect_person_box_with_yolo(image):
+def detect_people_with_yolo(image):
     model = load_yolo_model()
     if model is None:
-        return None, 0.0
+        return None
 
     try:
         results = model.predict(image, imgsz=640, conf=YOLO_MIN_PERSON_CONFIDENCE, verbose=False)
     except Exception:
-        return None, 0.0
+        return None
 
     people = []
     for result in results:
@@ -60,12 +60,8 @@ def detect_person_box_with_yolo(image):
             area = max(0.0, x2 - x1) * max(0.0, y2 - y1)
             people.append((area, confidence, [x1, y1, x2, y2]))
 
-    if not people:
-        return None, 0.0
-
     people.sort(reverse=True, key=lambda item: item[0])
-    _, confidence, person_box = people[0]
-    return person_box, confidence
+    return [{"confidence": confidence, "box": person_box} for _, confidence, person_box in people]
 
 
 def rgb_to_hsv(rgb):
@@ -180,8 +176,13 @@ def largest_component_box(mask):
 
 def estimate_person_box(image):
     width, height = image.size
-    yolo_box, yolo_confidence = detect_person_box_with_yolo(image)
-    if yolo_box is not None:
+    yolo_people = detect_people_with_yolo(image)
+    if yolo_people is not None:
+        if len(yolo_people) != 1:
+            return None, 0.0
+
+        yolo_box = yolo_people[0]["box"]
+        yolo_confidence = yolo_people[0]["confidence"]
         x1, y1, x2, y2 = yolo_box
         return [
             float(clamp(x1, 0, width - 1)),

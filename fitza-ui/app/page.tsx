@@ -52,6 +52,7 @@ const API_BASE =
 const ANALYSIS_REFRESH_MS = 1000
 const ANALYSIS_TIMEOUT_MS = 12000
 const MAX_ANALYSIS_FRAME_SIZE = 720
+const ENABLE_LOCAL_ANALYZER = process.env.NEXT_PUBLIC_ENABLE_LOCAL_ANALYZER === "true"
 const SCORE_UPDATE_THRESHOLD = 3
 const SUBJECT_CENTER_SHIFT_THRESHOLD = 0.22
 const SUBJECT_SIZE_SHIFT_THRESHOLD = 0.3
@@ -555,7 +556,7 @@ export default function Page() {
 
       applyAnalysisResult(result, boxes)
     } catch {
-      const localResult = analyzeCanvasLocally(captureCanvasRef.current, cameraMode)
+      const localResult = ENABLE_LOCAL_ANALYZER ? analyzeCanvasLocally(captureCanvasRef.current, cameraMode) : null
       if (localResult) {
         const boxes =
           localResult.personDetected && localResult.personCount === 1
