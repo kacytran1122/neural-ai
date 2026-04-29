@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { HelpCircle, Sparkles } from "lucide-react"
+import { Camera, HelpCircle, Sparkles } from "lucide-react"
 
 type Detection = {
   label: string
@@ -43,6 +43,10 @@ const API_BASE =
 const ANALYSIS_REFRESH_MS = 1400
 const ANALYSIS_TIMEOUT_MS = 12000
 const MAX_ANALYSIS_FRAME_SIZE = 720
+const cameraModes = [
+  { label: "Selfie", value: "user" },
+  { label: "Back", value: "environment" },
+] as const
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
@@ -69,6 +73,7 @@ export default function Page() {
   const [showRecommendation, setShowRecommendation] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [analysisError, setAnalysisError] = useState("")
+  const [cameraMode, setCameraMode] = useState<(typeof cameraModes)[number]["value"]>("environment")
 
   const [entered, setEntered] = useState(false)
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
@@ -126,7 +131,7 @@ export default function Page() {
       }
 
       const result = (await response.json()) as AnalyzeResponse
-      const boxes = result.personDetected && result.personCount === 1 ? result.detections ?? [] : []
+      const boxes = result.personDetected && result.personCount === 1 ? (result.detections ?? []).filter((box) => box.label === "person").slice(0, 1) : []
 
       currentDetections.current = boxes
       if (!boxes.length) renderBoxes.current = []
@@ -176,7 +181,7 @@ export default function Page() {
     canvas.height = displayHeight
     ctx.clearRect(0, 0, canvas.width, canvas.height)
 
-    const targets = currentDetections.current
+    const targets = currentDetections.current.slice(0, 1)
     if (!targets.length) return
 
     const coverScale = Math.max(displayWidth / videoWidth, displayHeight / videoHeight)
@@ -219,19 +224,45 @@ export default function Page() {
   useEffect(() => {
     if (!entered) return
     let stream: MediaStream | undefined
+    let cancelled = false
+
+    currentDetections.current = []
+    renderBoxes.current = []
+    analysisImageSize.current = null
+    setDetections([])
+    setFitContext("Starting camera")
+    setAnalysisError("")
 
     navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: { ideal: "environment" } } })
+      .getUserMedia({
+        video: {
+          facingMode: { ideal: cameraMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      })
       .then((cameraStream) => {
+        if (cancelled) {
+          cameraStream.getTracks().forEach((track) => track.stop())
+          return
+        }
         stream = cameraStream
-        if (videoRef.current) videoRef.current.srcObject = cameraStream
+        if (videoRef.current) {
+          videoRef.current.srcObject = cameraStream
+          void videoRef.current.play().catch(() => {})
+        }
+        setFitContext("Position one person in frame")
       })
       .catch(() => {
         setFitContext("Camera permission needed")
       })
 
-    return () => stream?.getTracks().forEach((track) => track.stop())
-  }, [entered])
+    return () => {
+      cancelled = true
+      stream?.getTracks().forEach((track) => track.stop())
+    }
+  }, [entered, cameraMode])
 
   useEffect(() => {
     if (!entered) return
@@ -449,6 +480,22 @@ export default function Page() {
             <h2 className="text-lg font-semibold">Live Outfit Check</h2>
           </div>
           <Sparkles className="text-sky-300" size={24} />
+        </div>
+
+        <div className="mb-3 grid grid-cols-2 gap-2 rounded-full bg-white/10 p-1">
+          {cameraModes.map((mode) => (
+            <button
+              key={mode.value}
+              type="button"
+              onClick={() => setCameraMode(mode.value)}
+              className={`flex items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold transition ${
+                cameraMode === mode.value ? "bg-sky-400 text-black" : "text-white/75 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <Camera size={15} />
+              {mode.label}
+            </button>
+          ))}
         </div>
 
         <div className="flex flex-wrap gap-2">
