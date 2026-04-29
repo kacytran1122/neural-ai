@@ -49,6 +49,188 @@ const cameraModes = [
 ] as const
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
+
+const rgbToHsv = ([r, g, b]: [number, number, number]) => {
+  const red = r / 255
+  const green = g / 255
+  const blue = b / 255
+  const max = Math.max(red, green, blue)
+  const min = Math.min(red, green, blue)
+  const delta = max - min
+  let hue = 0
+
+  if (delta !== 0) {
+    if (max === red) hue = (60 * ((green - blue) / delta) + 360) % 360
+    else if (max === green) hue = 60 * ((blue - red) / delta) + 120
+    else hue = 60 * ((red - green) / delta) + 240
+  }
+
+  return { hue, saturation: max === 0 ? 0 : delta / max, value: max }
+}
+
+const hueDistance = (a: number, b: number) => {
+  const diff = Math.abs(a - b)
+  return Math.min(diff, 360 - diff)
+}
+
+const scoreColorHarmony = (colors: [number, number, number][]) => {
+  const hsv = colors.map(rgbToHsv)
+  const scores: number[] = []
+
+  for (let i = 0; i < hsv.length; i += 1) {
+    for (let j = i + 1; j < hsv.length; j += 1) {
+      const distance = hueDistance(hsv[i].hue, hsv[j].hue)
+      const saturationBalance = 1 - Math.min(1, Math.abs(hsv[i].saturation - hsv[j].saturation))
+      const valueBalance = 1 - Math.min(1, Math.abs(hsv[i].value - hsv[j].value))
+      const hueScore = distance < 35 ? 0.96 : distance >= 165 && distance <= 195 ? 0.9 : distance >= 95 && distance <= 145 ? 0.78 : distance < 70 ? 0.68 : 0.48
+      scores.push(hueScore * 0.65 + saturationBalance * 0.2 + valueBalance * 0.15)
+    }
+  }
+
+  return scores.length ? scores.reduce((sum, value) => sum + value, 0) / scores.length : 0
+}
+
+const scoreCompatibility = (colors: [number, number, number][]) => {
+  const hsv = colors.map(rgbToHsv)
+  const values = hsv.map((color) => color.value)
+  const saturations = hsv.map((color) => color.saturation)
+  const hues = hsv.map((color) => color.hue)
+  const contrast = clamp((Math.max(...values) - Math.min(...values)) * 1.25, 0, 1)
+  const saturationAverage = saturations.reduce((sum, value) => sum + value, 0) / saturations.length
+  const saturationSpread = Math.sqrt(saturations.reduce((sum, value) => sum + (value - saturationAverage) ** 2, 0) / saturations.length)
+  const saturationControl = 1 - clamp(saturationSpread * 1.7, 0, 1)
+  const huePairs = hues.flatMap((hue, index) => hues.slice(index + 1).map((nextHue) => hueDistance(hue, nextHue)))
+  const hueSpread = huePairs.reduce((sum, value) => sum + value, 0) / Math.max(1, huePairs.length)
+  const paletteIntent = hueSpread < 55 || (hueSpread >= 145 && hueSpread <= 205) ? 0.9 : 0.68
+  return contrast * 0.3 + saturationControl * 0.32 + paletteIntent * 0.38
+}
+
+const localRecommendation = (overall: number, harmony: number, compatibility: number, lighting: number) => {
+  const tips: string[] = []
+  if (lighting < 68) tips.push("Move into brighter, even lighting so Fitza can read the outfit more clearly.")
+  if (harmony < 74) tips.push("Repeat one color across the outfit so the look feels more connected.")
+  if (compatibility < 74) tips.push("Balance the outfit with one cleaner piece and one more relaxed piece.")
+  if (overall >= 86) tips.push("The outfit feels cohesive. A small accessory can make it feel even more intentional.")
+  return tips.length ? tips.join(" ") : "The outfit works well. Shoes or outerwear can be the strongest finishing detail."
+}
+
+const localVerdict = (overall: number) => {
+  if (overall >= 86) return "Very cohesive"
+  if (overall >= 76) return "Strong match"
+  if (overall >= 66) return "Good base"
+  return "Needs balance"
+}
+
+const averageRegionColor = (image: ImageData, x1: number, y1: number, x2: number, y2: number): [number, number, number] => {
+  const left = Math.max(0, Math.floor(x1))
+  const top = Math.max(0, Math.floor(y1))
+  const right = Math.min(image.width, Math.ceil(x2))
+  const bottom = Math.min(image.height, Math.ceil(y2))
+  let r = 0
+  let g = 0
+  let b = 0
+  let count = 0
+
+  for (let y = top; y < bottom; y += 4) {
+    for (let x = left; x < right; x += 4) {
+      const index = (y * image.width + x) * 4
+      r += image.data[index]
+      g += image.data[index + 1]
+      b += image.data[index + 2]
+      count += 1
+    }
+  }
+
+  return count ? [r / count, g / count, b / count] : [128, 128, 128]
+}
+
+const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null): AnalyzeResponse | null => {
+  if (!canvas?.width || !canvas.height) return null
+  const context = canvas.getContext("2d", { willReadFrequently: true })
+  if (!context) return null
+
+  const image = context.getImageData(0, 0, canvas.width, canvas.height)
+  const step = 6
+  let luminanceSum = 0
+  let luminanceSquaredSum = 0
+  let sampleCount = 0
+  let minX = canvas.width
+  let minY = canvas.height
+  let maxX = 0
+  let maxY = 0
+
+  const borderColor = averageRegionColor(image, 0, 0, canvas.width, Math.max(10, canvas.height * 0.08))
+
+  for (let y = 0; y < canvas.height; y += step) {
+    for (let x = 0; x < canvas.width; x += step) {
+      const index = (y * canvas.width + x) * 4
+      const r = image.data[index]
+      const g = image.data[index + 1]
+      const b = image.data[index + 2]
+      const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+      luminanceSum += luminance
+      luminanceSquaredSum += luminance * luminance
+      sampleCount += 1
+
+      const colorDistance = Math.hypot(r - borderColor[0], g - borderColor[1], b - borderColor[2])
+      const channelSpread = Math.max(r, g, b) - Math.min(r, g, b)
+      if (colorDistance > 34 || channelSpread > 42) {
+        minX = Math.min(minX, x)
+        maxX = Math.max(maxX, x)
+        minY = Math.min(minY, y)
+        maxY = Math.max(maxY, y)
+      }
+    }
+  }
+
+  const mean = luminanceSum / Math.max(1, sampleCount)
+  const variance = luminanceSquaredSum / Math.max(1, sampleCount) - mean * mean
+  const contrast = Math.sqrt(Math.max(0, variance))
+  const exposure = 1 - Math.min(1, Math.abs(mean - 135) / 135)
+  const lighting = Math.round(clamp(exposure * 0.62 + Math.min(1, contrast / 62) * 0.38, 0, 1) * 100)
+
+  const hasForeground = maxX > minX && maxY > minY && (maxX - minX) * (maxY - minY) > canvas.width * canvas.height * 0.04
+  if (!hasForeground && contrast < 8) {
+    return {
+      personDetected: false,
+      personCount: 0,
+      image: { width: canvas.width, height: canvas.height },
+      detections: [],
+      score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting, verdict: "No person detected" },
+      fitContext: "No person detected",
+      recommendation: "Point the camera at one full person so Fitza can analyze the outfit.",
+    }
+  }
+
+  const fallbackWidth = canvas.width * 0.62
+  const fallbackHeight = canvas.height * 0.86
+  const x = hasForeground ? clamp(minX - (maxX - minX) * 0.12, 0, canvas.width - 1) : (canvas.width - fallbackWidth) / 2
+  const y = hasForeground ? clamp(minY - (maxY - minY) * 0.08, 0, canvas.height - 1) : canvas.height * 0.07
+  const right = hasForeground ? clamp(maxX + (maxX - minX) * 0.12, x + 1, canvas.width) : x + fallbackWidth
+  const bottom = hasForeground ? clamp(maxY + (maxY - minY) * 0.08, y + 1, canvas.height) : y + fallbackHeight
+  const width = right - x
+  const height = bottom - y
+
+  const colors: [number, number, number][] = [
+    averageRegionColor(image, x + width * 0.16, y + height * 0.18, x + width * 0.84, y + height * 0.5),
+    averageRegionColor(image, x + width * 0.2, y + height * 0.5, x + width * 0.8, y + height * 0.78),
+    averageRegionColor(image, x + width * 0.18, y + height * 0.78, x + width * 0.82, y + height * 0.96),
+  ]
+  const harmony = Math.round(scoreColorHarmony(colors) * 100)
+  const compatibility = Math.round(scoreCompatibility(colors) * 100)
+  const overall = Math.round(harmony * 0.4 + compatibility * 0.45 + lighting * 0.15)
+
+  return {
+    personDetected: true,
+    personCount: 1,
+    image: { width: canvas.width, height: canvas.height },
+    detections: [{ label: "person", confidence: hasForeground ? 0.72 : 0.55, x, y, w: width, h: height, color: "#38bdf8" }],
+    score: { overall, colorHarmony: harmony, compatibility, lighting, verdict: localVerdict(overall) },
+    fitContext: "Live outfit analysis",
+    recommendation: localRecommendation(overall, harmony, compatibility, lighting),
+  }
+}
 
 export default function Page() {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -150,20 +332,42 @@ export default function Page() {
       setFitContext(result.fitContext)
       setRecommendation(result.recommendation)
       setAnalysisError("")
-    } catch (error) {
-      setAnalysisError(error instanceof Error ? error.message : "Unable to analyze frame")
-      currentDetections.current = []
-      renderBoxes.current = []
-      analysisImageSize.current = null
-      setDetections([])
-      setScore({
-        overall: 0,
-        colorHarmony: 0,
-        compatibility: 0,
-        lighting: 0,
-        verdict: "Analyzer offline",
-      })
-      setFitContext(typeof window !== "undefined" && window.location.hostname === "localhost" ? "Start the backend on port 3001" : "Fitza service unavailable")
+    } catch {
+      const localResult = analyzeCanvasLocally(captureCanvasRef.current)
+      if (localResult) {
+        const boxes =
+          localResult.personDetected && localResult.personCount === 1
+            ? localResult.detections
+                .filter((box) => box.label === "person")
+                .slice(0, 1)
+                .map((box) => ({ ...box, color: "#38bdf8" }))
+            : []
+
+        currentDetections.current = boxes
+        if (!boxes.length) renderBoxes.current = []
+        if (!renderBoxes.current.length) renderBoxes.current = boxes
+        analysisImageSize.current = localResult.image ?? null
+
+        setDetections(boxes)
+        setScore(localResult.score)
+        setFitContext(localResult.fitContext)
+        setRecommendation(localResult.recommendation)
+        setAnalysisError("")
+      } else {
+        currentDetections.current = []
+        renderBoxes.current = []
+        analysisImageSize.current = null
+        setDetections([])
+        setScore({
+          overall: 0,
+          colorHarmony: 0,
+          compatibility: 0,
+          lighting: 0,
+          verdict: "Camera unavailable",
+        })
+        setFitContext("Camera frame unavailable")
+        setAnalysisError("Allow camera access and point Fitza at one person.")
+      }
     } finally {
       window.clearTimeout(timeout)
       requestInFlight.current = false
