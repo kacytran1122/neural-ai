@@ -319,23 +319,13 @@ def analyze(image_path):
 
     if not has_top_and_bottom:
         return {
-            "personDetected": True,
-            "personCount": 1,
+            "personDetected": False,
+            "personCount": 0,
             "image": {"width": width, "height": height},
-            "detections": [
-                {
-                    "label": "person",
-                    "confidence": round(float(confidence), 2),
-                    "x": x1,
-                    "y": y1,
-                    "w": box_width,
-                    "h": box_height,
-                    "color": "#ffffff",
-                }
-            ],
+            "detections": [],
             "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": lighting_pct, "verdict": "Show top and bottom"},
             "fitContext": "Move back to show outfit",
-            "recommendation": "Fitza can see a person, but needs both your top and bottom in frame before scoring.",
+            "recommendation": "",
         }
 
     person_crop = image.crop((int(x1), int(y1), int(x2), int(y2)))

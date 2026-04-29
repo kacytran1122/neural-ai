@@ -244,13 +244,13 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: "use
 
   if (!hasTopAndBottom) {
     return {
-      personDetected: true,
-      personCount: 1,
+      personDetected: false,
+      personCount: 0,
       image: { width: canvas.width, height: canvas.height },
-      detections: [{ label: "person", confidence: hasForeground ? 0.72 : 0.55, x, y, w: width, h: height, color: "#38bdf8" }],
+      detections: [],
       score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting, verdict: "Show top and bottom" },
       fitContext: "Move back to show outfit",
-      recommendation: "Fitza can see a person, but needs both your top and bottom in frame before scoring.",
+      recommendation: "",
     }
   }
 
@@ -760,7 +760,7 @@ export default function Page() {
 
         <div className="flex flex-wrap gap-2">
           <span className="rounded-full bg-white/12 px-3 py-1 text-sm">
-            {detections.length === 1 ? "One person detected" : "Waiting for one person"}
+            {detections.length === 1 ? "Full outfit detected" : score.verdict === "Show top and bottom" ? "Show top and bottom" : "Waiting for one person"}
           </span>
         </div>
         <p className="mt-3 text-xs text-white/60">
