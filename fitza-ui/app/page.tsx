@@ -34,6 +34,15 @@ type AnalyzeResponse = {
   recommendation: string
 }
 
+type RecommendationSubject = {
+  centerX: number
+  centerY: number
+  width: number
+  height: number
+  colorHarmony: number
+  compatibility: number
+}
+
 const tabs = ["home", "features", "impact", "about"] as const
 const LOCAL_API_BASE = "http://localhost:3001"
 const DEPLOYED_API_BASE = "https://neural-ai-api.onrender.com"
@@ -44,6 +53,9 @@ const ANALYSIS_REFRESH_MS = 1000
 const ANALYSIS_TIMEOUT_MS = 12000
 const MAX_ANALYSIS_FRAME_SIZE = 720
 const SCORE_UPDATE_THRESHOLD = 3
+const SUBJECT_CENTER_SHIFT_THRESHOLD = 0.22
+const SUBJECT_SIZE_SHIFT_THRESHOLD = 0.3
+const SUBJECT_STYLE_SHIFT_THRESHOLD = 12
 const cameraModes = [
   { label: "Selfie", value: "user" },
   { label: "Back", value: "environment" },
@@ -51,6 +63,30 @@ const cameraModes = [
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
+
+const getRecommendationSubject = (result: AnalyzeResponse, box: Detection): RecommendationSubject => {
+  const imageWidth = result.image?.width || 1
+  const imageHeight = result.image?.height || 1
+
+  return {
+    centerX: (box.x + box.w / 2) / imageWidth,
+    centerY: (box.y + box.h / 2) / imageHeight,
+    width: box.w / imageWidth,
+    height: box.h / imageHeight,
+    colorHarmony: result.score.colorHarmony,
+    compatibility: result.score.compatibility,
+  }
+}
+
+const isNewRecommendationSubject = (previous: RecommendationSubject | null, current: RecommendationSubject) => {
+  if (!previous) return true
+
+  const centerShift = Math.hypot(current.centerX - previous.centerX, current.centerY - previous.centerY)
+  const sizeShift = Math.max(Math.abs(current.width - previous.width), Math.abs(current.height - previous.height))
+  const styleShift = Math.max(Math.abs(current.colorHarmony - previous.colorHarmony), Math.abs(current.compatibility - previous.compatibility))
+
+  return centerShift >= SUBJECT_CENTER_SHIFT_THRESHOLD || sizeShift >= SUBJECT_SIZE_SHIFT_THRESHOLD || styleShift >= SUBJECT_STYLE_SHIFT_THRESHOLD
+}
 
 const rgbToHsv = ([r, g, b]: [number, number, number]) => {
   const red = r / 255
@@ -291,6 +327,7 @@ export default function Page() {
   const analysisImageSize = useRef<{ width: number; height: number } | null>(null)
   const requestInFlight = useRef(false)
   const displayedScore = useRef<OutfitScore | null>(null)
+  const recommendationSubject = useRef<RecommendationSubject | null>(null)
 
   const [detections, setDetections] = useState<Detection[]>([])
   const [score, setScore] = useState<OutfitScore>({
@@ -348,17 +385,23 @@ export default function Page() {
 
     if (!boxes.length || result.score.overall <= 0) {
       displayedScore.current = null
+      recommendationSubject.current = null
       setScore(result.score)
       setRecommendation("")
       setShowRecommendation(false)
       return
     }
 
+    const nextSubject = getRecommendationSubject(result, boxes[0])
+    if (isNewRecommendationSubject(recommendationSubject.current, nextSubject)) {
+      recommendationSubject.current = nextSubject
+      setRecommendation(result.recommendation)
+    }
+
     const previous = displayedScore.current
     if (!previous || Math.abs(result.score.overall - previous.overall) >= SCORE_UPDATE_THRESHOLD) {
       displayedScore.current = result.score
       setScore(result.score)
-      setRecommendation(result.recommendation)
     }
   }, [])
 
@@ -417,6 +460,7 @@ export default function Page() {
         renderBoxes.current = []
         analysisImageSize.current = null
         displayedScore.current = null
+        recommendationSubject.current = null
         setDetections([])
         setScore({
           overall: 0,
@@ -502,6 +546,7 @@ export default function Page() {
     renderBoxes.current = []
     analysisImageSize.current = null
     displayedScore.current = null
+    recommendationSubject.current = null
     setDetections([])
     setScore({
       overall: 0,
