@@ -256,6 +256,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
   let minY = canvas.height
   let maxX = 0
   let maxY = 0
+  let foregroundSamples = 0
 
   const borderColor = averageBorderColor(image)
 
@@ -273,6 +274,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
       const colorDistance = Math.hypot(r - borderColor[0], g - borderColor[1], b - borderColor[2])
       const channelSpread = Math.max(r, g, b) - Math.min(r, g, b)
       if (colorDistance > 34 || channelSpread > 42) {
+        foregroundSamples += 1
         minX = Math.min(minX, x)
         maxX = Math.max(maxX, x)
         minY = Math.min(minY, y)
@@ -287,8 +289,15 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
   const exposure = 1 - Math.min(1, Math.abs(mean - 135) / 135)
   const lighting = Math.round(clamp(exposure * 0.62 + Math.min(1, contrast / 62) * 0.38, 0, 1) * 100)
 
-  const hasForeground = maxX > minX && maxY > minY && (maxX - minX) * (maxY - minY) > canvas.width * canvas.height * 0.04
-  if (!hasForeground && contrast < 8) {
+  const sampledPixels = Math.max(1, Math.ceil(canvas.width / step) * Math.ceil(canvas.height / step))
+  const foregroundRatio = foregroundSamples / sampledPixels
+  const hasForeground =
+    maxX > minX &&
+    maxY > minY &&
+    (maxX - minX) * (maxY - minY) > canvas.width * canvas.height * 0.04 &&
+    foregroundRatio >= 0.035 &&
+    foregroundRatio <= 0.55
+  if (!hasForeground || contrast < 8) {
     return {
       personDetected: false,
       personCount: 0,
@@ -300,19 +309,22 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
     }
   }
 
-  const fallbackWidth = canvas.width * 0.62
-  const fallbackHeight = canvas.height * 0.86
-  const x = hasForeground ? clamp(minX - (maxX - minX) * 0.12, 0, canvas.width - 1) : (canvas.width - fallbackWidth) / 2
-  const y = hasForeground ? clamp(minY - (maxY - minY) * 0.08, 0, canvas.height - 1) : canvas.height * 0.07
-  const right = hasForeground ? clamp(maxX + (maxX - minX) * 0.12, x + 1, canvas.width) : x + fallbackWidth
-  const bottom = hasForeground ? clamp(maxY + (maxY - minY) * 0.08, y + 1, canvas.height) : y + fallbackHeight
+  const x = clamp(minX - (maxX - minX) * 0.12, 0, canvas.width - 1)
+  const y = clamp(minY - (maxY - minY) * 0.08, 0, canvas.height - 1)
+  const right = clamp(maxX + (maxX - minX) * 0.12, x + 1, canvas.width)
+  const bottom = clamp(maxY + (maxY - minY) * 0.08, y + 1, canvas.height)
   const width = right - x
   const height = bottom - y
+  const boxAreaRatio = (width * height) / (canvas.width * canvas.height)
+  const foregroundDensity = foregroundRatio / Math.max(boxAreaRatio, 0.01)
   const isReclined = width > height * 1.15
   const coverageRatio = isReclined ? width / canvas.width : height / canvas.height
   const crossAxisRatio = isReclined ? height / canvas.height : width / canvas.width
   const bottomVisible = isReclined ? right > canvas.width * 0.68 : bottom > canvas.height * 0.72
   const minimumCoverage = cameraMode === "user" ? 0.62 : 0.56
+  const subjectShapeLooksHuman = isReclined
+    ? width / canvas.width >= 0.52 && height / canvas.height >= 0.2 && height / canvas.height <= 0.72
+    : height / canvas.height >= minimumCoverage && width / canvas.width >= 0.18 && height > width * 1.05
   const topRegion: [number, number, number, number] = isReclined
     ? [x + width * 0.12, y + height * 0.18, x + width * 0.42, y + height * 0.78]
     : [x + width * 0.16, y + height * 0.18, x + width * 0.84, y + height * 0.5]
@@ -320,9 +332,11 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
     ? [x + width * 0.42, y + height * 0.22, x + width * 0.82, y + height * 0.82]
     : [x + width * 0.2, y + height * 0.5, x + width * 0.8, y + height * 0.86]
   const hasTopAndBottom =
+    subjectShapeLooksHuman &&
     coverageRatio >= minimumCoverage &&
     crossAxisRatio >= 0.2 &&
     bottomVisible &&
+    foregroundDensity >= 0.08 &&
     regionHasClothingSignal(image, borderColor, topRegion) &&
     regionHasClothingSignal(image, borderColor, bottomRegion)
 

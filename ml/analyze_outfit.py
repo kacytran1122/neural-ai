@@ -346,6 +346,27 @@ def analyze(image_path):
     x2 = clamp(x2, x1 + 1, width)
     y2 = clamp(y2, y1 + 1, height)
 
+    box_width = x2 - x1
+    box_height = y2 - y1
+    full_outfit_visible = box_height >= height * 0.56 and box_width >= width * 0.18 and box_height > box_width * 1.05 and y2 >= height * 0.72
+
+    if not full_outfit_visible:
+        return {
+            "personDetected": False,
+            "personCount": 0,
+            "image": {"width": width, "height": height},
+            "detections": [],
+            "score": {
+                "overall": 0,
+                "colorHarmony": 0,
+                "compatibility": 0,
+                "lighting": 0,
+                "verdict": "Show full outfit",
+            },
+            "fitContext": "Move back to show outfit",
+            "recommendation": "",
+        }
+
     person_crop = image.crop((int(x1), int(y1), int(x2), int(y2)))
     clothing_detections, colors = item_regions(person_crop, (x1, y1, x2, y2))
     labels = [item["label"] for item in clothing_detections]

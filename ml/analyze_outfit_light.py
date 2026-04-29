@@ -70,14 +70,6 @@ def region_has_clothing_signal(region, background):
     return color_distance(color, background) > 26 or color_spread(color) > 28
 
 
-def center_person_box(width, height):
-    box_width = int(width * 0.62)
-    box_height = int(height * 0.86)
-    x1 = int((width - box_width) / 2)
-    y1 = int(height * 0.07)
-    return [float(x1), float(y1), float(x1 + box_width), float(y1 + box_height)]
-
-
 def largest_component_box(mask):
     height, width = mask.shape
     scale = max(1, int(max(width, height) / 260))
@@ -154,8 +146,9 @@ def estimate_person_box(image):
     mask = (distance > threshold) | (channel_spread > 42)
 
     yy, xx = np.where(mask)
-    if len(xx) < width * height * 0.015:
-        return center_person_box(width, height), 0.52
+    foreground_ratio = len(xx) / float(width * height)
+    if foreground_ratio < 0.015 or foreground_ratio > 0.55:
+        return None, 0.0
 
     component_box, component_area = largest_component_box(mask)
     if component_box is not None and component_area > width * height * 0.025:
@@ -167,7 +160,7 @@ def estimate_person_box(image):
         active_rows = np.where(row_hits > width * 0.018)[0]
 
         if len(active_cols) < width * 0.08 or len(active_rows) < height * 0.12:
-            return center_person_box(width, height), 0.54
+            return None, 0.0
 
         x1 = int(active_cols.min())
         x2 = int(active_cols.max())
@@ -182,7 +175,20 @@ def estimate_person_box(image):
     y2 = clamp(y2 + pad_y, y1 + 1, height)
 
     if (x2 - x1) < width * 0.12 or (y2 - y1) < height * 0.18:
-        return center_person_box(width, height), 0.54
+        return None, 0.0
+
+    box_width = x2 - x1
+    box_height = y2 - y1
+    box_area_ratio = (box_width * box_height) / float(width * height)
+    foreground_density = foreground_ratio / max(box_area_ratio, 0.01)
+    is_reclined = box_width > box_height * 1.15
+    if is_reclined:
+        looks_like_person = box_width >= width * 0.52 and height * 0.2 <= box_height <= height * 0.72
+    else:
+        looks_like_person = box_height >= height * 0.56 and box_width >= width * 0.18 and box_height > box_width * 1.05
+
+    if not looks_like_person or foreground_density < 0.08:
+        return None, 0.0
 
     return [float(x1), float(y1), float(x2), float(y2)], 0.72
 
