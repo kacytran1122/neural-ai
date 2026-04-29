@@ -225,11 +225,18 @@ def item_regions(person_crop, person_box):
     absolute_x = int(x1)
     absolute_y = int(y1)
 
-    regions = [
-        ("top", (0.16, 0.18, 0.84, 0.5), "#38bdf8"),
-        ("bottom", (0.2, 0.5, 0.8, 0.78), "#f97316"),
-        ("shoes", (0.18, 0.78, 0.82, 0.96), "#a3e635"),
-    ]
+    if width > height * 1.15:
+        regions = [
+            ("upper outfit", (0.12, 0.18, 0.42, 0.78), "#38bdf8"),
+            ("middle outfit", (0.4, 0.22, 0.72, 0.82), "#f97316"),
+            ("lower outfit", (0.7, 0.28, 0.96, 0.86), "#a3e635"),
+        ]
+    else:
+        regions = [
+            ("top", (0.16, 0.18, 0.84, 0.5), "#38bdf8"),
+            ("bottom", (0.2, 0.5, 0.8, 0.78), "#f97316"),
+            ("shoes", (0.18, 0.78, 0.82, 0.96), "#a3e635"),
+        ]
 
     detections = []
     colors = []
@@ -275,6 +282,8 @@ def recommendation(overall, harmony, compatibility, lighting):
         tips.append("Balance the outfit by pairing one relaxed piece with one cleaner, more structured piece.")
     if overall >= 86:
         tips.append("The outfit feels cohesive. A small accessory can make it feel even more intentional.")
+    elif overall < 66:
+        tips.append("Try one stronger anchor piece, like cleaner shoes, a jacket, or a more intentional color repeat.")
     if not tips:
         tips.append("The outfit works well. Shoes or outerwear can be the strongest finishing detail.")
     return " ".join(tips)

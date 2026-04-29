@@ -112,6 +112,7 @@ const localRecommendation = (overall: number, harmony: number, compatibility: nu
   if (harmony < 74) tips.push("Repeat one color across the outfit so the look feels more connected.")
   if (compatibility < 74) tips.push("Balance the outfit with one cleaner piece and one more relaxed piece.")
   if (overall >= 86) tips.push("The outfit feels cohesive. A small accessory can make it feel even more intentional.")
+  else if (overall < 66) tips.push("Try one stronger anchor piece, like cleaner shoes, a jacket, or a more intentional color repeat.")
   return tips.length ? tips.join(" ") : "The outfit works well. Shoes or outerwear can be the strongest finishing detail."
 }
 
@@ -145,6 +146,28 @@ const averageRegionColor = (image: ImageData, x1: number, y1: number, x2: number
   return count ? [r / count, g / count, b / count] : [128, 128, 128]
 }
 
+const averageBorderColor = (image: ImageData): [number, number, number] => {
+  const thickness = Math.max(8, Math.round(Math.min(image.width, image.height) * 0.08))
+  const regions: Array<[number, number, number, number]> = [
+    [0, 0, image.width, thickness],
+    [0, image.height - thickness, image.width, image.height],
+    [0, 0, thickness, image.height],
+    [image.width - thickness, 0, image.width, image.height],
+  ]
+  let r = 0
+  let g = 0
+  let b = 0
+
+  regions.forEach((region) => {
+    const color = averageRegionColor(image, ...region)
+    r += color[0]
+    g += color[1]
+    b += color[2]
+  })
+
+  return [r / regions.length, g / regions.length, b / regions.length]
+}
+
 const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null): AnalyzeResponse | null => {
   if (!canvas?.width || !canvas.height) return null
   const context = canvas.getContext("2d", { willReadFrequently: true })
@@ -160,7 +183,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null): AnalyzeResponse
   let maxX = 0
   let maxY = 0
 
-  const borderColor = averageRegionColor(image, 0, 0, canvas.width, Math.max(10, canvas.height * 0.08))
+  const borderColor = averageBorderColor(image)
 
   for (let y = 0; y < canvas.height; y += step) {
     for (let x = 0; x < canvas.width; x += step) {
@@ -211,12 +234,19 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null): AnalyzeResponse
   const bottom = hasForeground ? clamp(maxY + (maxY - minY) * 0.08, y + 1, canvas.height) : y + fallbackHeight
   const width = right - x
   const height = bottom - y
+  const isReclined = width > height * 1.15
 
-  const colors: [number, number, number][] = [
-    averageRegionColor(image, x + width * 0.16, y + height * 0.18, x + width * 0.84, y + height * 0.5),
-    averageRegionColor(image, x + width * 0.2, y + height * 0.5, x + width * 0.8, y + height * 0.78),
-    averageRegionColor(image, x + width * 0.18, y + height * 0.78, x + width * 0.82, y + height * 0.96),
-  ]
+  const colors: [number, number, number][] = isReclined
+    ? [
+        averageRegionColor(image, x + width * 0.12, y + height * 0.18, x + width * 0.42, y + height * 0.78),
+        averageRegionColor(image, x + width * 0.4, y + height * 0.22, x + width * 0.72, y + height * 0.82),
+        averageRegionColor(image, x + width * 0.7, y + height * 0.28, x + width * 0.96, y + height * 0.86),
+      ]
+    : [
+        averageRegionColor(image, x + width * 0.16, y + height * 0.18, x + width * 0.84, y + height * 0.5),
+        averageRegionColor(image, x + width * 0.2, y + height * 0.5, x + width * 0.8, y + height * 0.78),
+        averageRegionColor(image, x + width * 0.18, y + height * 0.78, x + width * 0.82, y + height * 0.96),
+      ]
   const harmony = Math.round(scoreColorHarmony(colors) * 100)
   const compatibility = Math.round(scoreCompatibility(colors) * 100)
   const overall = Math.round(harmony * 0.4 + compatibility * 0.45 + lighting * 0.15)
@@ -227,7 +257,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null): AnalyzeResponse
     image: { width: canvas.width, height: canvas.height },
     detections: [{ label: "person", confidence: hasForeground ? 0.72 : 0.55, x, y, w: width, h: height, color: "#38bdf8" }],
     score: { overall, colorHarmony: harmony, compatibility, lighting, verdict: localVerdict(overall) },
-    fitContext: "Live outfit analysis",
+    fitContext: isReclined ? "Reclined outfit analysis" : "Live outfit analysis",
     recommendation: localRecommendation(overall, harmony, compatibility, lighting),
   }
 }
