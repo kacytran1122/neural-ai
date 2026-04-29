@@ -11,7 +11,7 @@ RUN cd backend && npm ci --omit=dev
 
 COPY requirements.txt ./
 RUN python3 -m pip install --break-system-packages --no-cache-dir -r requirements.txt
-RUN python3 -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
+RUN python3 -c "from ultralytics import YOLO; YOLO('yolov8s.pt')"
 
 COPY backend ./backend
 COPY ml ./ml

@@ -7,8 +7,8 @@ import numpy as np
 from PIL import Image
 
 YOLO_PERSON_CLASS_ID = 0
-YOLO_MODEL_NAME = os.getenv("YOLO_MODEL_NAME", "yolov8n.pt")
-YOLO_MIN_PERSON_CONFIDENCE = float(os.getenv("YOLO_MIN_PERSON_CONFIDENCE", "0.4"))
+YOLO_MODEL_NAME = os.getenv("YOLO_MODEL_NAME", "yolov8s.pt")
+YOLO_MIN_PERSON_CONFIDENCE = float(os.getenv("YOLO_MIN_PERSON_CONFIDENCE", "0.25"))
 _YOLO_MODEL = None
 _YOLO_LOAD_FAILED = False
 

@@ -3,4 +3,4 @@ node_modules/
 dist/
 build/
 *.log
-yolov8n.pt
+yolov8*.pt

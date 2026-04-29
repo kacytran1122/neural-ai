@@ -14,8 +14,8 @@ from torchvision.transforms import functional as F
 PERSON_LABEL = 1
 YOLO_PERSON_CLASS_ID = 0
 MIN_PERSON_CONFIDENCE = 0.65
-YOLO_MIN_PERSON_CONFIDENCE = float(os.getenv("YOLO_MIN_PERSON_CONFIDENCE", "0.4"))
-YOLO_MODEL_NAME = os.getenv("YOLO_MODEL_NAME", "yolov8n.pt")
+YOLO_MIN_PERSON_CONFIDENCE = float(os.getenv("YOLO_MIN_PERSON_CONFIDENCE", "0.25"))
+YOLO_MODEL_NAME = os.getenv("YOLO_MODEL_NAME", "yolov8s.pt")
 CATEGORY_TO_ID = {"top": 0, "bottom": 1, "outerwear": 2, "dress": 3, "shoes": 4, "bag": 5, "accessory": 6}
 GNN_MODEL_PATH = Path(__file__).resolve().parents[1] / "item_compatibility_gnn.pth"
 _YOLO_MODEL = None
