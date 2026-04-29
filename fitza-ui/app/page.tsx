@@ -98,7 +98,10 @@ const isPhoneDevice = () => {
   return phoneUserAgent || (navigator.maxTouchPoints > 1 && window.innerWidth <= 768)
 }
 
-const isCameraModeDisabled = (mode: CameraMode, isPhone: boolean | null) => mode === "user" && isPhone === null && false
+const isCameraModeDisabled = (mode: CameraMode, isPhone: boolean | null) => {
+  if (isPhone === null) return false
+  return !isPhone && mode === "user"
+}
 
 const rgbToHsv = ([r, g, b]: [number, number, number]) => {
   const red = r / 255
@@ -650,7 +653,7 @@ export default function Page() {
   useEffect(() => {
     const phone = isPhoneDevice()
     setIsPhone(phone)
-    setCameraMode(phone ? "environment" : "user")
+    setCameraMode("environment")
   }, [])
 
   useEffect(() => {
