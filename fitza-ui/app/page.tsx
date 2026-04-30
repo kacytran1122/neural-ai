@@ -556,7 +556,7 @@ export default function Page() {
           >
             <div
               className="relative w-full max-w-md rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl"
-              onClick={(e: MouseEvent) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
             >
               <button
                 onClick={() => setShowExtensionModal(false)}
