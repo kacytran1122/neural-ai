@@ -140,6 +140,7 @@ export default function Page() {
   const lastRecommendation = useRef("")
   const seenRecommendations = useRef<Set<string>>(new Set())
   const lastSpokenScore = useRef<number>(0)
+  const scoreOverallRef = useRef<number>(0)
 
   const [detections, setDetections] = useState<Detection[]>([])
   const [score, setScore] = useState<OutfitScore>({
@@ -224,6 +225,7 @@ export default function Page() {
     const previous = displayedScore.current
     if (!previous || Math.abs(result.score.overall - previous.overall) >= SCORE_UPDATE_THRESHOLD) {
       displayedScore.current = result.score
+      scoreOverallRef.current = result.score.overall
       setScore(result.score)
       if (result.score.overall > 0 && result.score.overall !== lastSpokenScore.current) {
         lastSpokenScore.current = result.score.overall
@@ -273,6 +275,8 @@ export default function Page() {
       displayedScore.current = null
       recommendationSubject.current = null
       lastRecommendation.current = ""
+      scoreOverallRef.current = 0
+      window.speechSynthesis?.cancel()
       setDetections([])
       setScore({
         overall: 0,
@@ -280,6 +284,7 @@ export default function Page() {
         compatibility: 0,
         verdict: "Waiting for full outfit",
       })
+      setShowRecommendation(false)
       setFitContext("Position full outfit in frame")
       setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
     } finally {
@@ -338,7 +343,7 @@ export default function Page() {
 
       const label =
         box.label === "person"
-          ? `${score.overall > 0 ? "Scoring outfit" : "Person detected"} ${Math.round(box.confidence * 100)}%`
+          ? `${scoreOverallRef.current > 0 ? "Scoring outfit" : "Person detected"} ${Math.round(box.confidence * 100)}%`
           : box.label
       ctx.fillStyle = "rgba(0, 0, 0, 0.76)"
       ctx.fillRect(x, Math.max(0, y - 32), Math.max(178, label.length * 8 + 24), 32)
@@ -348,7 +353,7 @@ export default function Page() {
     })
 
     renderBoxes.current = smoothBoxes
-  }, [score.overall])
+  }, [])
 
   useEffect(() => {
     const phone = isPhoneDevice()
@@ -371,6 +376,7 @@ export default function Page() {
     lastRecommendation.current = ""
     seenRecommendations.current = new Set()
     lastSpokenScore.current = 0
+    scoreOverallRef.current = 0
     setDetections([])
     setScore({
       overall: 0,
