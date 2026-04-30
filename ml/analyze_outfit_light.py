@@ -317,10 +317,12 @@ def item_regions(person_crop, person_box):
             ("lower outfit", (0.7, 0.28, 0.96, 0.86), "#a3e635"),
         ]
     else:
+        # top ends at 57% and bottom starts at 60% to leave a gap over the shirt hem
+        # zone (~50-58% of the person crop), preventing the hem from being read as pants.
         regions = [
-            ("top", (0.16, 0.18, 0.84, 0.5), "#38bdf8"),
-            ("bottom", (0.2, 0.5, 0.8, 0.78), "#f97316"),
-            ("shoes", (0.18, 0.78, 0.82, 0.96), "#a3e635"),
+            ("top", (0.16, 0.18, 0.84, 0.57), "#38bdf8"),
+            ("bottom", (0.2, 0.60, 0.8, 0.80), "#f97316"),
+            ("shoes", (0.18, 0.80, 0.82, 0.96), "#a3e635"),
         ]
 
     detections = []
@@ -445,8 +447,8 @@ def analyze(image_path):
         top_region = person_crop.crop((int(box_width * 0.12), int(box_height * 0.18), int(box_width * 0.42), int(box_height * 0.78)))
         bottom_region = person_crop.crop((int(box_width * 0.42), int(box_height * 0.22), int(box_width * 0.82), int(box_height * 0.82)))
     else:
-        top_region = person_crop.crop((int(box_width * 0.16), int(box_height * 0.18), int(box_width * 0.84), int(box_height * 0.5)))
-        bottom_region = person_crop.crop((int(box_width * 0.2), int(box_height * 0.5), int(box_width * 0.8), int(box_height * 0.86)))
+        top_region = person_crop.crop((int(box_width * 0.16), int(box_height * 0.18), int(box_width * 0.84), int(box_height * 0.57)))
+        bottom_region = person_crop.crop((int(box_width * 0.2), int(box_height * 0.60), int(box_width * 0.8), int(box_height * 0.86)))
 
     has_top_and_bottom = (
         coverage_ratio >= 0.56
