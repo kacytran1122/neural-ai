@@ -138,6 +138,8 @@ export default function Page() {
   const displayedScore = useRef<OutfitScore | null>(null)
   const recommendationSubject = useRef<RecommendationSubject | null>(null)
   const lastRecommendation = useRef("")
+  const seenRecommendations = useRef<Set<string>>(new Set())
+  const lastSpokenScore = useRef<number>(0)
 
   const [detections, setDetections] = useState<Detection[]>([])
   const [score, setScore] = useState<OutfitScore>({
@@ -208,7 +210,12 @@ export default function Page() {
     if (!subjectBox) return
 
     const nextSubject = getRecommendationSubject(result, subjectBox)
-    if (isNewRecommendationSubject(recommendationSubject.current, nextSubject) && result.recommendation !== lastRecommendation.current) {
+    if (
+      isNewRecommendationSubject(recommendationSubject.current, nextSubject) &&
+      result.recommendation !== lastRecommendation.current &&
+      !seenRecommendations.current.has(result.recommendation)
+    ) {
+      seenRecommendations.current.add(result.recommendation)
       recommendationSubject.current = nextSubject
       lastRecommendation.current = result.recommendation
       setRecommendation(result.recommendation)
@@ -218,6 +225,12 @@ export default function Page() {
     if (!previous || Math.abs(result.score.overall - previous.overall) >= SCORE_UPDATE_THRESHOLD) {
       displayedScore.current = result.score
       setScore(result.score)
+      if (result.score.overall > 0 && result.score.overall !== lastSpokenScore.current) {
+        lastSpokenScore.current = result.score.overall
+        window.speechSynthesis?.cancel()
+        const utterance = new SpeechSynthesisUtterance(`The outfit scores ${result.score.overall} percent`)
+        window.speechSynthesis?.speak(utterance)
+      }
     }
   }, [])
 
@@ -356,6 +369,8 @@ export default function Page() {
     displayedScore.current = null
     recommendationSubject.current = null
     lastRecommendation.current = ""
+    seenRecommendations.current = new Set()
+    lastSpokenScore.current = 0
     setDetections([])
     setScore({
       overall: 0,
