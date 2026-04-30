@@ -17,7 +17,6 @@ type OutfitScore = {
   overall: number
   colorHarmony: number
   compatibility: number
-  lighting: number
   verdict: string
 }
 
@@ -189,13 +188,12 @@ const scoreCompatibility = (colors: [number, number, number][]) => {
   return contrast * 0.3 + saturationControl * 0.32 + paletteIntent * 0.38
 }
 
-const localRecommendation = (overall: number, harmony: number, compatibility: number, lighting: number, pose: "upright" | "reclined") => {
+const localRecommendation = (overall: number, harmony: number, compatibility: number, pose: "upright" | "reclined") => {
   const tips: string[] = []
   const poseNote = pose === "reclined" ? "From this reclined angle, " : ""
   const weakest = [
     { key: "color", value: harmony },
     { key: "compatibility", value: compatibility },
-    { key: "lighting", value: lighting },
   ].sort((a, b) => a.value - b.value)[0]
 
   if (overall >= 86) {
@@ -204,11 +202,9 @@ const localRecommendation = (overall: number, harmony: number, compatibility: nu
     tips.push(`Color harmony is the piece to improve first at ${harmony}/100. Repeat one visible color from the top, bottom, or shoes so the outfit feels more connected.`)
   } else if (weakest.key === "compatibility") {
     tips.push(`Item compatibility is the main opportunity at ${compatibility}/100. Balance the relaxed piece with something cleaner, like structured pants, a sharper jacket, or a simpler outer layer.`)
-  } else {
-    const lightingLead = poseNote ? `${poseNote}lighting` : "Lighting"
-    tips.push(`${lightingLead} is holding the read back at ${lighting}/100. Move toward softer, brighter light before changing the outfit itself.`)
   }
 
+  if (poseNote && overall < 76) tips.push(`${poseNote}rescan from a steadier angle so the top and bottom read clearly together.`)
   if (overall < 66) tips.push(`Keep the change focused: swap one anchor piece first, then rescan before changing the whole look.`)
   return uniqueRecommendation(tips)
 }
@@ -312,9 +308,6 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
   const mean = luminanceSum / Math.max(1, sampleCount)
   const variance = luminanceSquaredSum / Math.max(1, sampleCount) - mean * mean
   const contrast = Math.sqrt(Math.max(0, variance))
-  const exposure = 1 - Math.min(1, Math.abs(mean - 135) / 135)
-  const lighting = Math.round(clamp(exposure * 0.62 + Math.min(1, contrast / 62) * 0.38, 0, 1) * 100)
-
   const sampledPixels = Math.max(1, gridWidth * gridHeight)
   const foregroundRatio = foregroundSamples / sampledPixels
 
@@ -377,7 +370,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
       personCount: 0,
       image: { width: canvas.width, height: canvas.height },
       detections: [],
-      score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting: 0, verdict: "Waiting for full outfit" },
+      score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Waiting for full outfit" },
       fitContext: "Position full outfit in frame",
       recommendation: "",
     }
@@ -420,7 +413,7 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
       personCount: 0,
       image: { width: canvas.width, height: canvas.height },
       detections: [],
-      score: { overall: 0, colorHarmony: 0, compatibility: 0, lighting: 0, verdict: "Show top and bottom" },
+      score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Show top and bottom" },
       fitContext: "Move back to show outfit",
       recommendation: "",
     }
@@ -439,16 +432,16 @@ const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: Came
       ]
   const harmony = Math.round(scoreColorHarmony(colors) * 100)
   const compatibility = Math.round(scoreCompatibility(colors) * 100)
-  const overall = Math.round(harmony * 0.4 + compatibility * 0.45 + lighting * 0.15)
+  const overall = Math.round((harmony * 0.4 + compatibility * 0.45) / 0.85)
 
   return {
     personDetected: true,
     personCount: 1,
     image: { width: canvas.width, height: canvas.height },
     detections: [{ label: "person", confidence: hasForeground ? 0.72 : 0.55, x, y, w: width, h: height, color: "#38bdf8" }],
-    score: { overall, colorHarmony: harmony, compatibility, lighting, verdict: localVerdict(overall) },
+    score: { overall, colorHarmony: harmony, compatibility, verdict: localVerdict(overall) },
     fitContext: isReclined ? "Reclined outfit analysis" : "Live outfit analysis",
-    recommendation: localRecommendation(overall, harmony, compatibility, lighting, isReclined ? "reclined" : "upright"),
+    recommendation: localRecommendation(overall, harmony, compatibility, isReclined ? "reclined" : "upright"),
   }
 }
 
@@ -470,7 +463,6 @@ export default function Page() {
     overall: 0,
     colorHarmony: 0,
     compatibility: 0,
-    lighting: 0,
     verdict: "Scanning",
   })
   const [fitContext, setFitContext] = useState("Position full outfit in frame")
@@ -597,7 +589,6 @@ export default function Page() {
           overall: 0,
           colorHarmony: 0,
           compatibility: 0,
-          lighting: 0,
           verdict: "Waiting for full outfit",
         })
         setFitContext("Position full outfit in frame")
@@ -695,7 +686,6 @@ export default function Page() {
       overall: 0,
       colorHarmony: 0,
       compatibility: 0,
-      lighting: 0,
       verdict: "Scanning",
     })
     setRecommendation("")
@@ -1048,10 +1038,9 @@ export default function Page() {
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <ScoreMeter label="Color harmony" value={score.colorHarmony} />
           <ScoreMeter label="Item compatibility" value={score.compatibility} />
-          <ScoreMeter label="Lighting" value={score.lighting} />
         </div>
 
         {showRecommendation && recommendation && (

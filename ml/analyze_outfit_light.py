@@ -266,21 +266,6 @@ def estimate_person_box(image):
     return box, 0.72, [{"confidence": 0.72, "box": box}]
 
 
-def lighting_score(image):
-    arr = np.asarray(image.convert("RGB"), dtype=np.float32)
-    luminance = (0.2126 * arr[:, :, 0]) + (0.7152 * arr[:, :, 1]) + (0.0722 * arr[:, :, 2])
-    mean = float(luminance.mean())
-    contrast = float(luminance.std())
-    too_dark = float((luminance < 35).mean())
-    too_bright = float((luminance > 235).mean())
-
-    exposure = 1.0 - min(1.0, abs(mean - 135.0) / 135.0)
-    contrast_score = min(1.0, contrast / 62.0)
-    clipping_penalty = min(0.45, (too_dark + too_bright) * 0.9)
-    score = ((exposure * 0.62) + (contrast_score * 0.38) - clipping_penalty)
-    return clamp(score, 0.0, 1.0)
-
-
 def harmony_score(colors):
     hsv = [rgb_to_hsv(color) for color in colors]
     scores = []
@@ -385,14 +370,13 @@ def verdict(overall):
     return "Needs balance"
 
 
-def recommendation(overall, harmony, compatibility, lighting, pose):
+def recommendation(overall, harmony, compatibility, pose):
     tips = []
     pose_note = "From this reclined angle, " if pose == "reclined" else ""
     weakest = min(
         [
             ("color", harmony),
             ("compatibility", compatibility),
-            ("lighting", lighting),
         ],
         key=lambda item: item[1],
     )[0]
@@ -403,10 +387,9 @@ def recommendation(overall, harmony, compatibility, lighting, pose):
         tips.append(f"Color harmony is the piece to improve first at {harmony}/100. Repeat one visible color from the top, bottom, or shoes so the outfit feels more connected.")
     elif weakest == "compatibility":
         tips.append(f"Item compatibility is the main opportunity at {compatibility}/100. Balance the relaxed piece with something cleaner, like structured pants, a sharper jacket, or a simpler outer layer.")
-    else:
-        lighting_lead = f"{pose_note}lighting" if pose_note else "Lighting"
-        tips.append(f"{lighting_lead} is holding the read back at {lighting}/100. Move toward softer, brighter light before changing the outfit itself.")
 
+    if pose_note and overall < 76:
+        tips.append(f"{pose_note}rescan from a steadier angle so the top and bottom read clearly together.")
     if overall < 66 and tips[-1] != "Keep the change focused: swap one anchor piece first, then rescan before changing the whole look.":
         tips.append("Keep the change focused: swap one anchor piece first, then rescan before changing the whole look.")
 
@@ -416,18 +399,16 @@ def recommendation(overall, harmony, compatibility, lighting, pose):
 def analyze(image_path):
     image = Image.open(image_path).convert("RGB")
     width, height = image.size
-    lighting = lighting_score(image)
-    lighting_pct = int(round(lighting * 100))
     box, confidence, people = estimate_person_box(image)
 
     if box is None:
         if people:
             return {
-                "personDetected": True,
+                "personDetected": False,
                 "personCount": len(people),
                 "image": {"width": width, "height": height},
-                "detections": [person_detection(person["box"], person["confidence"]) for person in people],
-                "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": 0, "verdict": "One person at a time"},
+                "detections": [],
+                "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "verdict": "One person at a time"},
                 "fitContext": "Position one full outfit in frame",
                 "recommendation": "",
             }
@@ -437,7 +418,7 @@ def analyze(image_path):
             "personCount": 0,
             "image": {"width": width, "height": height},
             "detections": [],
-            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": 0, "verdict": "Waiting for full outfit"},
+            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "verdict": "Waiting for full outfit"},
             "fitContext": "Position full outfit in frame",
             "recommendation": "",
         }
@@ -477,11 +458,11 @@ def analyze(image_path):
 
     if not has_top_and_bottom:
         return {
-            "personDetected": True,
-            "personCount": 1,
+            "personDetected": False,
+            "personCount": 0,
             "image": {"width": width, "height": height},
-            "detections": [person_detection(box, confidence)],
-            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "lighting": 0, "verdict": "Show top and bottom"},
+            "detections": [],
+            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "verdict": "Show top and bottom"},
             "fitContext": "Move back to show outfit",
             "recommendation": "",
         }
@@ -489,7 +470,7 @@ def analyze(image_path):
     clothing_detections, colors = item_regions(person_crop, box)
     harmony = harmony_score(colors)
     compatibility = compatibility_score(colors)
-    overall = int(round(((harmony * 0.4) + (compatibility * 0.45) + (lighting * 0.15)) * 100))
+    overall = int(round((((harmony * 0.4) + (compatibility * 0.45)) / 0.85) * 100))
     harmony_pct = int(round(harmony * 100))
     compatibility_pct = int(round(compatibility * 100))
 
@@ -502,11 +483,10 @@ def analyze(image_path):
             "overall": overall,
             "colorHarmony": harmony_pct,
             "compatibility": compatibility_pct,
-            "lighting": lighting_pct,
             "verdict": verdict(overall),
         },
         "fitContext": "Reclined outfit analysis" if is_reclined else "Live outfit analysis",
-        "recommendation": recommendation(overall, harmony_pct, compatibility_pct, lighting_pct, "reclined" if is_reclined else "upright"),
+        "recommendation": recommendation(overall, harmony_pct, compatibility_pct, "reclined" if is_reclined else "upright"),
     }
 
 
