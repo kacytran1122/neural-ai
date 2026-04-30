@@ -14,7 +14,7 @@ COPY requirements.txt ./
 RUN python3 -m pip install --break-system-packages --no-cache-dir \
     torch torchvision --index-url https://download.pytorch.org/whl/cpu
 RUN python3 -m pip install --break-system-packages --no-cache-dir \
-    numpy pillow ultralytics
+    numpy pillow ultralytics flask
 RUN python3 -c "from ultralytics import YOLO; YOLO('yolov8s.pt')"
 
 COPY backend ./backend
