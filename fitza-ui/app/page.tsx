@@ -182,8 +182,9 @@ export default function Page() {
 
   const [entered, setEntered] = useState(false)
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
-  const [showExtensionModal, setShowExtensionModal] = useState(false)
-  const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
+  // const [showExtensionModal, setShowExtensionModal] = useState(false)
+  // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
+  const [showComingSoon, setShowComingSoon] = useState(false)
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -600,6 +601,7 @@ export default function Page() {
   if (!entered) {
     return (
       <div className="relative h-screen w-screen overflow-hidden text-white">
+        {/* Extension modal — Coming Soon
         {showExtensionModal && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
@@ -609,7 +611,6 @@ export default function Page() {
               className="relative flex max-h-[90vh] w-full max-w-md flex-col rounded-2xl border border-white/15 bg-[#0a0a0a] text-white shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Header */}
               <div className="shrink-0 px-8 pb-0 pt-8">
                 <button
                   onClick={() => setShowExtensionModal(false)}
@@ -618,8 +619,6 @@ export default function Page() {
                   ✕
                 </button>
                 <h2 className="mb-5 text-2xl font-bold">Shopping with Fitza</h2>
-
-                {/* Tab switcher */}
                 <div className="grid grid-cols-2 gap-1 rounded-full bg-white/10 p-1">
                   {(["extension", "bookmarklet"] as const).map((t) => (
                     <button
@@ -634,8 +633,6 @@ export default function Page() {
                   ))}
                 </div>
               </div>
-
-              {/* Scrollable body */}
               <div className="overflow-y-auto px-8 pb-8 pt-6">
                 {extensionModalTab === "extension" ? (
                   <>
@@ -709,6 +706,7 @@ export default function Page() {
             </div>
           </div>
         )}
+        */}
         <video autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover">
           <source src="/fashion.mp4" type="video/mp4" />
         </video>
@@ -754,7 +752,7 @@ export default function Page() {
                 Fitza helps you feel confident in what you wear by giving quick, clear feedback on your outfit before the moment matters.
               </p>
 
-              <div className="flex flex-wrap gap-3">
+              <div className="relative flex flex-wrap gap-3">
                 <button
                   onClick={() => setEntered(true)}
                   className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
@@ -762,11 +760,19 @@ export default function Page() {
                   Try Fitza
                 </button>
                 <button
-                  onClick={() => setShowExtensionModal(true)}
+                  onClick={() => {
+                    setShowComingSoon(true)
+                    setTimeout(() => setShowComingSoon(false), 3000)
+                  }}
                   className="inline-flex items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
                 >
                   Shopping with Fitza
                 </button>
+                {showComingSoon && (
+                  <div className="absolute -bottom-12 left-0 rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold text-sky-200 backdrop-blur-sm ring-1 ring-white/15">
+                    Coming Soon. Stay tuned!
+                  </div>
+                )}
               </div>
             </div>
           </div>
