@@ -160,6 +160,7 @@ export default function Page() {
 
   const [entered, setEntered] = useState(false)
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
+  const [showExtensionModal, setShowExtensionModal] = useState(false)
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -548,6 +549,54 @@ export default function Page() {
   if (!entered) {
     return (
       <div className="relative h-screen w-screen overflow-hidden text-white">
+        {showExtensionModal && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
+            onClick={() => setShowExtensionModal(false)}
+          >
+            <div
+              className="relative w-full max-w-md rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl"
+              onClick={(e: MouseEvent) => e.stopPropagation()}
+            >
+              <button
+                onClick={() => setShowExtensionModal(false)}
+                className="absolute right-4 top-4 text-white/40 transition hover:text-white"
+              >
+                ✕
+              </button>
+              <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-sky-400">Chrome Extension</p>
+              <h2 className="mb-3 text-2xl font-bold">Shopping with Fitza</h2>
+              <p className="mb-6 text-sm leading-6 text-white/60">
+                Browse Amazon and instantly see which outfit pieces pair best with anything you&apos;re about to buy — colours matched, compatibility scored.
+              </p>
+              <ol className="mb-6 space-y-4">
+                {[
+                  ["Download", "Grab the extension folder from our GitHub repository."],
+                  ["Enable Dev Mode", "Open Chrome → Extensions → toggle Developer Mode on."],
+                  ["Load Unpacked", "Click \"Load unpacked\" and select the chrome-extension folder."],
+                  ["Shop on Amazon", "Visit any Amazon product and click \"Find Outfit Match with Fitza\" near the cart."],
+                ].map(([step, desc], i) => (
+                  <li key={step} className="flex gap-3">
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-300">
+                      {i + 1}
+                    </span>
+                    <span className="text-sm leading-6 text-white/80">
+                      <strong className="text-white">{step}</strong> — {desc}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <a
+                href="https://github.com/teambuilder808-web/neural-ai"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block rounded-full bg-sky-400 px-6 py-3 text-center font-semibold text-black transition hover:bg-sky-300"
+              >
+                View on GitHub →
+              </a>
+            </div>
+          </div>
+        )}
         <video autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover">
           <source src="/fashion.mp4" type="video/mp4" />
         </video>
@@ -593,14 +642,20 @@ export default function Page() {
                 Fitza helps you feel confident in what you wear by giving quick, clear feedback on your outfit before the moment matters.
               </p>
 
-              <button
-                onClick={() => {
-                  setEntered(true)
-                }}
-                className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
-              >
-                Try Fitza
-              </button>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  onClick={() => setEntered(true)}
+                  className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
+                >
+                  Try Fitza
+                </button>
+                <button
+                  onClick={() => setShowExtensionModal(true)}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
+                >
+                  Shopping with Fitza
+                </button>
+              </div>
             </div>
           </div>
 
