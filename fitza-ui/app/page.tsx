@@ -640,14 +640,13 @@ export default function Page() {
                 {extensionModalTab === "extension" ? (
                   <>
                     <p className="mb-6 text-sm leading-6 text-white/60">
-                      Install the unpacked extension in Chrome for automatic outfit suggestions on every Amazon product page.
+                      One click to install. Browse Amazon and Fitza automatically suggests colour-matched pieces for any clothing product you view.
                     </p>
                     <ol className="mb-6 space-y-4">
                       {[
-                        ["Download", "Grab the extension folder from our GitHub repository."],
-                        ["Enable Dev Mode", "Open Chrome → Extensions → toggle Developer Mode on."],
-                        ["Load Unpacked", "Click \"Load unpacked\" and select the chrome-extension folder."],
-                        ["Shop on Amazon", "Visit any product and click \"Find Outfit Match with Fitza\" near the cart."],
+                        ["Open the Chrome Web Store", "Click the button below to go straight to the Fitza listing."],
+                        ["Click \"Add to Chrome\"", "Confirm the permissions prompt — the extension only reads Amazon product pages."],
+                        ["Shop on Amazon", "Visit any clothing product and Fitza appears automatically near the cart."],
                       ].map(([step, desc], i) => (
                         <li key={step} className="flex gap-3">
                           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-300">
@@ -660,13 +659,19 @@ export default function Page() {
                       ))}
                     </ol>
                     <a
-                      href="https://github.com/teambuilder808-web/neural-ai"
+                      href="https://chromewebstore.google.com/search/Fitza%20Outfit%20Match"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="block rounded-full bg-sky-400 px-6 py-3 text-center font-semibold text-black transition hover:bg-sky-300"
                     >
-                      View on GitHub →
+                      Add to Chrome →
                     </a>
+                    <p className="mt-4 text-center text-xs text-white/30">
+                      Prefer to load it manually?{" "}
+                      <a href="https://github.com/teambuilder808-web/fitza-ai" target="_blank" rel="noopener noreferrer" className="underline hover:text-white/60">
+                        GitHub instructions
+                      </a>
+                    </p>
                   </>
                 ) : (
                   <>
