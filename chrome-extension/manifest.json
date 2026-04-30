@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Fitza — Outfit Match",
+  "version": "1.0.0",
+  "description": "When you shop on Amazon, Fitza suggests matching outfit pieces that complete your look.",
+  "permissions": ["activeTab"],
+  "host_permissions": [
+    "https://www.amazon.com/*",
+    "https://www.amazon.co.uk/*",
+    "https://www.amazon.ca/*",
+    "https://www.amazon.com.au/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.amazon.com/*",
+        "https://www.amazon.co.uk/*",
+        "https://www.amazon.ca/*",
+        "https://www.amazon.com.au/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Fitza Outfit Match"
+  }
+}
