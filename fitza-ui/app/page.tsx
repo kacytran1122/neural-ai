@@ -151,6 +151,7 @@ export default function Page() {
   const [showRecommendation, setShowRecommendation] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [analysisError, setAnalysisError] = useState("")
+  const [apiStatus, setApiStatus] = useState<"connecting" | "ready" | "error">("connecting")
   const [cameraMode, setCameraMode] = useState<CameraMode>("environment")
   const [isPhone, setIsPhone] = useState<boolean | null>(null)
 
@@ -438,6 +439,36 @@ export default function Page() {
   useEffect(() => {
     if (!entered) return
 
+    setApiStatus("connecting")
+    setAnalysisError("")
+
+    const controller = new AbortController()
+    const warmupTimeout = window.setTimeout(() => controller.abort(), 90_000)
+
+    fetch(`${API_BASE}/api/health`, { cache: "no-store", signal: controller.signal })
+      .then((res) => {
+        if (res.ok) {
+          setApiStatus("ready")
+        } else {
+          setApiStatus("error")
+          setAnalysisError("Fitza AI analyzer is unavailable. Check your connection and try again.")
+        }
+      })
+      .catch(() => {
+        setApiStatus("error")
+        setAnalysisError("Could not reach Fitza AI. Make sure the backend is running.")
+      })
+      .finally(() => window.clearTimeout(warmupTimeout))
+
+    return () => {
+      controller.abort()
+      window.clearTimeout(warmupTimeout)
+    }
+  }, [entered, cameraMode])
+
+  useEffect(() => {
+    if (!entered || apiStatus !== "ready") return
+
     let cancelled = false
     let timer: number
 
@@ -451,7 +482,7 @@ export default function Page() {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [entered, analyzeFrame])
+  }, [entered, apiStatus, analyzeFrame])
 
   useEffect(() => {
     let id: number
@@ -681,11 +712,23 @@ export default function Page() {
 
         <div className="flex flex-wrap gap-2">
           <span className="rounded-full bg-white/12 px-3 py-1 text-sm">
-            {score.overall > 0 ? "Full outfit detected" : detections.length ? "Person detected" : score.verdict === "Show top and bottom" ? "Show top and bottom" : "Waiting for full outfit"}
+            {apiStatus === "connecting"
+              ? "Connecting to AI..."
+              : score.overall > 0
+                ? "Full outfit detected"
+                : detections.length
+                  ? "Person detected"
+                  : score.verdict === "Show top and bottom"
+                    ? "Show top and bottom"
+                    : "Waiting for full outfit"}
           </span>
         </div>
         <p className="mt-3 text-xs text-white/60">
-          {isAnalyzing ? "Analyzing live frame..." : analysisError || "Live analysis refreshes every few seconds."}
+          {isAnalyzing
+            ? "Analyzing live frame..."
+            : apiStatus === "connecting"
+              ? "Connecting to Fitza AI analyzer..."
+              : analysisError || "Live analysis refreshes every few seconds."}
         </p>
       </section>
 
