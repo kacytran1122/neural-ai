@@ -33,13 +33,55 @@ type AnalyzeResponse = {
   recommendation: string
 }
 
-type RecommendationSubject = {
-  centerX: number
-  centerY: number
-  width: number
-  height: number
-  colorHarmony: number
-  compatibility: number
+// ── Recommendation bank ────────────────────────────────────────────────────
+// One recommendation fires per completed scoring window, chosen by context
+// (which score is weakest) and never repeated within a session.
+
+const RECOMMENDATION_BANK: Record<string, string[]> = {
+  harmony_low: [
+    "Colour harmony is the piece to improve first. Repeat one visible colour from your top — echo it in your shoes, belt, or bag to pull the look together.",
+    "Your palette is competing with itself. Anchor the outfit with one neutral (white, beige, or grey) and keep accent colours to two at most.",
+    "Try a tonal approach — different shades of the same hue instantly lift colour harmony without needing a full outfit change.",
+    "The colours clash slightly. A classic fix: match your shoe colour to one item already in the outfit to create a visual loop.",
+  ],
+  compat_low: [
+    "Item compatibility is holding the look back. Keep silhouettes in the same family — if one piece is relaxed, soften the rest to match.",
+    "Your pieces are speaking different style languages. Pick one clear vibe — casual, smart-casual, or formal — and dress every item to it.",
+    "Proportions are slightly off. An oversized top pairs best with slim or tapered bottoms, and vice versa — try balancing the volumes.",
+    "Mixing too many textures at once can clash. Let one textured piece lead and keep everything else clean and simple around it.",
+  ],
+  both_low: [
+    "Start with a clean base: one neutral top (white, grey, or navy) plus well-fitting dark jeans covers most contexts and scores well.",
+    "Strip back to two pieces you know work together, then add a third only if it shares at least one colour or silhouette quality with the others.",
+    "When in doubt, go monochromatic — head-to-toe in one colour or close tones reads as intentional and scores high on both metrics.",
+  ],
+  good: [
+    "Solid coordination. A single tonal accessory — bag, watch, or scarf — in a colour already in your outfit would tie it together further.",
+    "Good balance. To sharpen it, check proportions: a cropped top with high-waisted bottoms or a tucked shirt creates intentional structure.",
+    "Looking cohesive. The next lever is fit — even well-matched pieces fall flat when the sizing is a touch off.",
+    "Well put together. One finishing detail — a clean leather belt or minimal jewellery — often closes the gap between good and great.",
+  ],
+  strong: [
+    "Strong look overall. One detail — a belt, minimal jewellery, or clean shoes — often pushes a great outfit to memorable.",
+    "Your colour harmony and compatibility are both in great shape. Texture contrast is the next move: try matte against a subtle sheen.",
+    "Excellent coordination. Wear it with confidence — that's the last piece the outfit needs.",
+    "This look scores well because every piece earns its place. Next time, try one unexpected accent colour to give it a signature edge.",
+  ],
+}
+
+function selectRecommendation(score: OutfitScore, seen: Set<string>): string | null {
+  const { overall, colorHarmony, compatibility } = score
+  let context: string
+  if (overall >= 80)                              context = "strong"
+  else if (colorHarmony < 50 && compatibility < 50) context = "both_low"
+  else if (colorHarmony < compatibility - 8)      context = "harmony_low"
+  else if (compatibility < colorHarmony - 8)      context = "compat_low"
+  else                                            context = "good"
+
+  const pool      = RECOMMENDATION_BANK[context]
+  const available = pool.filter((r) => !seen.has(r))
+  if (!available.length) return null
+  return available[Math.floor(Math.random() * available.length)]
 }
 
 const tabs = ["home", "features", "impact", "about"] as const
@@ -52,9 +94,6 @@ const ANALYSIS_REFRESH_MS = 750
 const ANALYSIS_TIMEOUT_MS = 12000
 const MAX_ANALYSIS_FRAME_SIZE = 720
 const SCORING_WINDOW_MS = 10000
-const SUBJECT_CENTER_SHIFT_THRESHOLD = 0.22
-const SUBJECT_SIZE_SHIFT_THRESHOLD = 0.3
-const SUBJECT_STYLE_SHIFT_THRESHOLD = 12
 const cameraModes = [
   { label: "Selfie", value: "user" },
   { label: "Back", value: "environment" },
@@ -88,30 +127,6 @@ const normalizeDetections = (result: AnalyzeResponse) => {
     .sort((a, b) => (a.label === "person" ? -1 : 0) - (b.label === "person" ? -1 : 0))
 }
 
-const getRecommendationSubject = (result: AnalyzeResponse, box: Detection): RecommendationSubject => {
-  const imageWidth = result.image?.width || 1
-  const imageHeight = result.image?.height || 1
-
-  return {
-    centerX: (box.x + box.w / 2) / imageWidth,
-    centerY: (box.y + box.h / 2) / imageHeight,
-    width: box.w / imageWidth,
-    height: box.h / imageHeight,
-    colorHarmony: result.score.colorHarmony,
-    compatibility: result.score.compatibility,
-  }
-}
-
-const isNewRecommendationSubject = (previous: RecommendationSubject | null, current: RecommendationSubject) => {
-  if (!previous) return true
-
-  const centerShift = Math.hypot(current.centerX - previous.centerX, current.centerY - previous.centerY)
-  const sizeShift = Math.max(Math.abs(current.width - previous.width), Math.abs(current.height - previous.height))
-  const styleShift = Math.max(Math.abs(current.colorHarmony - previous.colorHarmony), Math.abs(current.compatibility - previous.compatibility))
-
-  return centerShift >= SUBJECT_CENTER_SHIFT_THRESHOLD || sizeShift >= SUBJECT_SIZE_SHIFT_THRESHOLD || styleShift >= SUBJECT_STYLE_SHIFT_THRESHOLD
-}
-
 const isPhoneDevice = () => {
   if (typeof navigator === "undefined" || typeof window === "undefined") return false
   const phoneUserAgent = /Android|iPhone|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent)
@@ -136,8 +151,6 @@ export default function Page() {
   const analysisImageSize = useRef<{ width: number; height: number } | null>(null)
   const requestInFlight = useRef(false)
   const displayedScore = useRef<OutfitScore | null>(null)
-  const recommendationSubject = useRef<RecommendationSubject | null>(null)
-  const lastRecommendation = useRef("")
   const seenRecommendations = useRef<Set<string>>(new Set())
   const lastSpokenScore = useRef<number>(0)
   const scoreOverallRef = useRef<number>(0)
@@ -215,27 +228,10 @@ export default function Page() {
         setScoringProgress(0)
       }
       displayedScore.current = null
-      recommendationSubject.current = null
-      lastRecommendation.current = ""
       setScore(result.score)
       setRecommendation("")
       setShowRecommendation(false)
       return
-    }
-
-    const subjectBox = boxes.find((box) => box.label === "person")
-    if (!subjectBox) return
-
-    const nextSubject = getRecommendationSubject(result, subjectBox)
-    if (
-      isNewRecommendationSubject(recommendationSubject.current, nextSubject) &&
-      result.recommendation !== lastRecommendation.current &&
-      !seenRecommendations.current.has(result.recommendation)
-    ) {
-      seenRecommendations.current.add(result.recommendation)
-      recommendationSubject.current = nextSubject
-      lastRecommendation.current = result.recommendation
-      setRecommendation(result.recommendation)
     }
 
     const now = Date.now()
@@ -273,6 +269,14 @@ export default function Page() {
       setIsScoring(false)
       setScoringProgress(0)
       scoringWindowRef.current = null
+
+      // Pick one contextual recommendation for this outfit — never repeat
+      const rec = selectRecommendation(finalScore, seenRecommendations.current)
+      if (rec) {
+        seenRecommendations.current.add(rec)
+        setRecommendation(rec)
+        setShowRecommendation(true)
+      }
 
       if (finalScore.overall !== lastSpokenScore.current) {
         lastSpokenScore.current = finalScore.overall
@@ -319,8 +323,6 @@ export default function Page() {
       renderBoxes.current = []
       analysisImageSize.current = null
       displayedScore.current = null
-      recommendationSubject.current = null
-      lastRecommendation.current = ""
       scoreOverallRef.current = 0
       scoringWindowRef.current = null
       setIsScoring(false)
@@ -421,8 +423,6 @@ export default function Page() {
     renderBoxes.current = []
     analysisImageSize.current = null
     displayedScore.current = null
-    recommendationSubject.current = null
-    lastRecommendation.current = ""
     seenRecommendations.current = new Set()
     lastSpokenScore.current = 0
     scoreOverallRef.current = 0
