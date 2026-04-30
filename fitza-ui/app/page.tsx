@@ -769,7 +769,17 @@ export default function Page() {
             aria-label="Show outfit recommendation"
             title="Show outfit recommendation"
             disabled={!recommendation}
-            onClick={() => setShowRecommendation((current) => !current)}
+            onClick={() => {
+              setShowRecommendation((current: boolean) => {
+                if (!current && recommendation) {
+                  window.speechSynthesis?.cancel()
+                  window.speechSynthesis?.speak(new SpeechSynthesisUtterance(recommendation))
+                } else {
+                  window.speechSynthesis?.cancel()
+                }
+                return !current
+              })
+            }}
             className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sky-400 text-black transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:bg-white/20 disabled:text-white/40"
           >
             <HelpCircle size={22} />
