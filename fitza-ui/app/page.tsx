@@ -51,7 +51,7 @@ const API_BASE =
 const ANALYSIS_REFRESH_MS = 750
 const ANALYSIS_TIMEOUT_MS = 12000
 const MAX_ANALYSIS_FRAME_SIZE = 720
-const SCORE_UPDATE_THRESHOLD = 3
+const SCORING_WINDOW_MS = 10000
 const SUBJECT_CENTER_SHIFT_THRESHOLD = 0.22
 const SUBJECT_SIZE_SHIFT_THRESHOLD = 0.3
 const SUBJECT_STYLE_SHIFT_THRESHOLD = 12
@@ -141,6 +141,13 @@ export default function Page() {
   const seenRecommendations = useRef<Set<string>>(new Set())
   const lastSpokenScore = useRef<number>(0)
   const scoreOverallRef = useRef<number>(0)
+  const scoringWindowRef = useRef<{
+    startTime: number
+    scores: number[]
+    harmonyScores: number[]
+    compatibilityScores: number[]
+    verdicts: string[]
+  } | null>(null)
 
   const [detections, setDetections] = useState<Detection[]>([])
   const [score, setScore] = useState<OutfitScore>({
@@ -153,6 +160,8 @@ export default function Page() {
   const [recommendation, setRecommendation] = useState("")
   const [showRecommendation, setShowRecommendation] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [isScoring, setIsScoring] = useState(false)
+  const [scoringProgress, setScoringProgress] = useState(0)
   const [analysisError, setAnalysisError] = useState("")
   const [apiStatus, setApiStatus] = useState<"connecting" | "ready" | "error">("connecting")
   const [cameraMode, setCameraMode] = useState<CameraMode>("environment")
@@ -199,6 +208,11 @@ export default function Page() {
     setAnalysisError("")
 
     if (result.score.overall <= 0) {
+      if (scoringWindowRef.current) {
+        scoringWindowRef.current = null
+        setIsScoring(false)
+        setScoringProgress(0)
+      }
       displayedScore.current = null
       recommendationSubject.current = null
       lastRecommendation.current = ""
@@ -223,16 +237,46 @@ export default function Page() {
       setRecommendation(result.recommendation)
     }
 
-    const previous = displayedScore.current
-    if (!previous || Math.abs(result.score.overall - previous.overall) >= SCORE_UPDATE_THRESHOLD) {
-      displayedScore.current = result.score
-      scoreOverallRef.current = result.score.overall
-      setScore(result.score)
-      if (result.score.overall > 0 && result.score.overall !== lastSpokenScore.current) {
-        lastSpokenScore.current = result.score.overall
+    const now = Date.now()
+    if (!scoringWindowRef.current) {
+      scoringWindowRef.current = { startTime: now, scores: [], harmonyScores: [], compatibilityScores: [], verdicts: [] }
+      setIsScoring(true)
+      setScoringProgress(0)
+    }
+
+    const win = scoringWindowRef.current
+    win.scores.push(result.score.overall)
+    win.harmonyScores.push(result.score.colorHarmony)
+    win.compatibilityScores.push(result.score.compatibility)
+    win.verdicts.push(result.score.verdict)
+
+    const elapsed = now - win.startTime
+    setScoringProgress(Math.min(100, Math.round((elapsed / SCORING_WINDOW_MS) * 100)))
+
+    if (elapsed >= SCORING_WINDOW_MS) {
+      const avg = (arr: number[]) => Math.round(arr.reduce((a, b) => a + b, 0) / arr.length)
+      const verdictCounts: Record<string, number> = {}
+      win.verdicts.forEach((v: string) => { verdictCounts[v] = (verdictCounts[v] || 0) + 1 })
+      const topVerdict = Object.entries(verdictCounts).sort((a, b) => b[1] - a[1])[0][0]
+
+      const finalScore: OutfitScore = {
+        overall: avg(win.scores),
+        colorHarmony: avg(win.harmonyScores),
+        compatibility: avg(win.compatibilityScores),
+        verdict: topVerdict,
+      }
+
+      displayedScore.current = finalScore
+      scoreOverallRef.current = finalScore.overall
+      setScore(finalScore)
+      setIsScoring(false)
+      setScoringProgress(0)
+      scoringWindowRef.current = null
+
+      if (finalScore.overall !== lastSpokenScore.current) {
+        lastSpokenScore.current = finalScore.overall
         window.speechSynthesis?.cancel()
-        const utterance = new SpeechSynthesisUtterance(`The outfit scores ${result.score.overall} percent`)
-        window.speechSynthesis?.speak(utterance)
+        window.speechSynthesis?.speak(new SpeechSynthesisUtterance(`The outfit scores ${finalScore.overall} percent`))
       }
     }
   }, [])
@@ -277,6 +321,9 @@ export default function Page() {
       recommendationSubject.current = null
       lastRecommendation.current = ""
       scoreOverallRef.current = 0
+      scoringWindowRef.current = null
+      setIsScoring(false)
+      setScoringProgress(0)
       window.speechSynthesis?.cancel()
       setDetections([])
       setScore({
@@ -378,6 +425,9 @@ export default function Page() {
     seenRecommendations.current = new Set()
     lastSpokenScore.current = 0
     scoreOverallRef.current = 0
+    scoringWindowRef.current = null
+    setIsScoring(false)
+    setScoringProgress(0)
     setDetections([])
     setScore({
       overall: 0,
@@ -812,11 +862,26 @@ export default function Page() {
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
             <p className="text-xs uppercase text-sky-300">{fitContext}</p>
-            <div className="mt-1 flex items-end gap-3">
-              <h2 className="text-5xl font-bold leading-none">{score.overall || "--"}</h2>
-              <span className="pb-1 text-sm text-white/65">/ 100</span>
-            </div>
-            <p className="mt-1 text-sm text-white/75">{score.verdict}</p>
+            {isScoring ? (
+              <div className="mt-2">
+                <p className="text-sm font-semibold text-white">Reading your outfit…</p>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+                  <div
+                    className="h-full rounded-full bg-sky-400 transition-all duration-700"
+                    style={{ width: `${scoringProgress}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-xs text-white/40">{scoringProgress}% analyzed</p>
+              </div>
+            ) : (
+              <>
+                <div className="mt-1 flex items-end gap-3">
+                  <h2 className="text-5xl font-bold leading-none">{score.overall || "--"}</h2>
+                  <span className="pb-1 text-sm text-white/65">/ 100</span>
+                </div>
+                <p className="mt-1 text-sm text-white/75">{score.verdict}</p>
+              </>
+            )}
           </div>
 
           <button
