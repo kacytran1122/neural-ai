@@ -48,10 +48,9 @@ const DEPLOYED_API_BASE = "https://neural-ai-api.onrender.com"
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
   (typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname) ? DEPLOYED_API_BASE : LOCAL_API_BASE)
-const ANALYSIS_REFRESH_MS = 1000
+const ANALYSIS_REFRESH_MS = 750
 const ANALYSIS_TIMEOUT_MS = 12000
 const MAX_ANALYSIS_FRAME_SIZE = 720
-const ENABLE_LOCAL_ANALYZER = process.env.NEXT_PUBLIC_ENABLE_LOCAL_ANALYZER !== "false"
 const SCORE_UPDATE_THRESHOLD = 3
 const SUBJECT_CENTER_SHIFT_THRESHOLD = 0.22
 const SUBJECT_SIZE_SHIFT_THRESHOLD = 0.3
@@ -113,8 +112,6 @@ const isNewRecommendationSubject = (previous: RecommendationSubject | null, curr
   return centerShift >= SUBJECT_CENTER_SHIFT_THRESHOLD || sizeShift >= SUBJECT_SIZE_SHIFT_THRESHOLD || styleShift >= SUBJECT_STYLE_SHIFT_THRESHOLD
 }
 
-const uniqueRecommendation = (tips: string[]) => Array.from(new Set(tips)).join(" ")
-
 const isPhoneDevice = () => {
   if (typeof navigator === "undefined" || typeof window === "undefined") return false
   const phoneUserAgent = /Android|iPhone|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent)
@@ -127,322 +124,6 @@ const isCameraModeDisabled = (mode: CameraMode, isPhone: boolean | null) => {
   if (isPhone) return mode === "user"
   // On desktop/computer: only allow selfie camera (user), block back camera (environment)
   return mode === "environment"
-}
-
-const rgbToHsv = ([r, g, b]: [number, number, number]) => {
-  const red = r / 255
-  const green = g / 255
-  const blue = b / 255
-  const max = Math.max(red, green, blue)
-  const min = Math.min(red, green, blue)
-  const delta = max - min
-  let hue = 0
-
-  if (delta !== 0) {
-    if (max === red) hue = (60 * ((green - blue) / delta) + 360) % 360
-    else if (max === green) hue = 60 * ((blue - red) / delta) + 120
-    else hue = 60 * ((red - green) / delta) + 240
-  }
-
-  return { hue, saturation: max === 0 ? 0 : delta / max, value: max }
-}
-
-const hueDistance = (a: number, b: number) => {
-  const diff = Math.abs(a - b)
-  return Math.min(diff, 360 - diff)
-}
-
-const colorDistance = (a: [number, number, number], b: [number, number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-const colorSpread = ([r, g, b]: [number, number, number]) => Math.max(r, g, b) - Math.min(r, g, b)
-
-const scoreColorHarmony = (colors: [number, number, number][]) => {
-  const hsv = colors.map(rgbToHsv)
-  const scores: number[] = []
-
-  for (let i = 0; i < hsv.length; i += 1) {
-    for (let j = i + 1; j < hsv.length; j += 1) {
-      const distance = hueDistance(hsv[i].hue, hsv[j].hue)
-      const saturationBalance = 1 - Math.min(1, Math.abs(hsv[i].saturation - hsv[j].saturation))
-      const valueBalance = 1 - Math.min(1, Math.abs(hsv[i].value - hsv[j].value))
-      const hueScore = distance < 35 ? 0.96 : distance >= 165 && distance <= 195 ? 0.9 : distance >= 95 && distance <= 145 ? 0.78 : distance < 70 ? 0.68 : 0.48
-      scores.push(hueScore * 0.65 + saturationBalance * 0.2 + valueBalance * 0.15)
-    }
-  }
-
-  return scores.length ? scores.reduce((sum, value) => sum + value, 0) / scores.length : 0
-}
-
-const scoreCompatibility = (colors: [number, number, number][]) => {
-  const hsv = colors.map(rgbToHsv)
-  const values = hsv.map((color) => color.value)
-  const saturations = hsv.map((color) => color.saturation)
-  const hues = hsv.map((color) => color.hue)
-  const contrast = clamp((Math.max(...values) - Math.min(...values)) * 1.25, 0, 1)
-  const saturationAverage = saturations.reduce((sum, value) => sum + value, 0) / saturations.length
-  const saturationSpread = Math.sqrt(saturations.reduce((sum, value) => sum + (value - saturationAverage) ** 2, 0) / saturations.length)
-  const saturationControl = 1 - clamp(saturationSpread * 1.7, 0, 1)
-  const huePairs = hues.flatMap((hue, index) => hues.slice(index + 1).map((nextHue) => hueDistance(hue, nextHue)))
-  const hueSpread = huePairs.reduce((sum, value) => sum + value, 0) / Math.max(1, huePairs.length)
-  const paletteIntent = hueSpread < 55 || (hueSpread >= 145 && hueSpread <= 205) ? 0.9 : 0.68
-  return contrast * 0.3 + saturationControl * 0.32 + paletteIntent * 0.38
-}
-
-const localRecommendation = (overall: number, harmony: number, compatibility: number, pose: "upright" | "reclined") => {
-  const tips: string[] = []
-  const poseNote = pose === "reclined" ? "From this reclined angle, " : ""
-  const weakest = [
-    { key: "color", value: harmony },
-    { key: "compatibility", value: compatibility },
-  ].sort((a, b) => a.value - b.value)[0]
-
-  if (overall >= 86) {
-    tips.push(`This look is already cohesive at ${overall}/100. Keep the main pieces and add one small accessory that repeats the strongest visible color.`)
-  } else if (weakest.key === "color") {
-    tips.push(`Color harmony is the piece to improve first at ${harmony}/100. Repeat one visible color from the top, bottom, or shoes so the outfit feels more connected.`)
-  } else if (weakest.key === "compatibility") {
-    tips.push(`Item compatibility is the main opportunity at ${compatibility}/100. Balance the relaxed piece with something cleaner, like structured pants, a sharper jacket, or a simpler outer layer.`)
-  }
-
-  if (poseNote && overall < 76) tips.push(`${poseNote}rescan from a steadier angle so the top and bottom read clearly together.`)
-  if (overall < 66) tips.push(`Keep the change focused: swap one anchor piece first, then rescan before changing the whole look.`)
-  return uniqueRecommendation(tips)
-}
-
-const localVerdict = (overall: number) => {
-  if (overall >= 86) return "Very cohesive"
-  if (overall >= 76) return "Strong match"
-  if (overall >= 66) return "Good base"
-  return "Needs balance"
-}
-
-const averageRegionColor = (image: ImageData, x1: number, y1: number, x2: number, y2: number): [number, number, number] => {
-  const left = Math.max(0, Math.floor(x1))
-  const top = Math.max(0, Math.floor(y1))
-  const right = Math.min(image.width, Math.ceil(x2))
-  const bottom = Math.min(image.height, Math.ceil(y2))
-  let r = 0
-  let g = 0
-  let b = 0
-  let count = 0
-
-  for (let y = top; y < bottom; y += 4) {
-    for (let x = left; x < right; x += 4) {
-      const index = (y * image.width + x) * 4
-      r += image.data[index]
-      g += image.data[index + 1]
-      b += image.data[index + 2]
-      count += 1
-    }
-  }
-
-  return count ? [r / count, g / count, b / count] : [128, 128, 128]
-}
-
-const averageBorderColor = (image: ImageData): [number, number, number] => {
-  const thickness = Math.max(8, Math.round(Math.min(image.width, image.height) * 0.08))
-  const regions: Array<[number, number, number, number]> = [
-    [0, 0, image.width, thickness],
-    [0, image.height - thickness, image.width, image.height],
-    [0, 0, thickness, image.height],
-    [image.width - thickness, 0, image.width, image.height],
-  ]
-  let r = 0
-  let g = 0
-  let b = 0
-
-  regions.forEach((region) => {
-    const color = averageRegionColor(image, ...region)
-    r += color[0]
-    g += color[1]
-    b += color[2]
-  })
-
-  return [r / regions.length, g / regions.length, b / regions.length]
-}
-
-const regionHasClothingSignal = (image: ImageData, borderColor: [number, number, number], region: [number, number, number, number]) => {
-  const color = averageRegionColor(image, ...region)
-  return colorDistance(color, borderColor) > 26 || colorSpread(color) > 28
-}
-
-const analyzeCanvasLocally = (canvas: HTMLCanvasElement | null, cameraMode: CameraMode): AnalyzeResponse | null => {
-  if (!canvas?.width || !canvas.height) return null
-  const context = canvas.getContext("2d", { willReadFrequently: true })
-  if (!context) return null
-
-  const image = context.getImageData(0, 0, canvas.width, canvas.height)
-  const step = 6
-  const gridWidth = Math.ceil(canvas.width / step)
-  const gridHeight = Math.ceil(canvas.height / step)
-  const foregroundMask = new Uint8Array(gridWidth * gridHeight)
-  let luminanceSum = 0
-  let luminanceSquaredSum = 0
-  let sampleCount = 0
-  let foregroundSamples = 0
-
-  const borderColor = averageBorderColor(image)
-
-  for (let gy = 0; gy < gridHeight; gy += 1) {
-    const y = Math.min(canvas.height - 1, gy * step)
-    for (let gx = 0; gx < gridWidth; gx += 1) {
-      const x = Math.min(canvas.width - 1, gx * step)
-      const index = (y * canvas.width + x) * 4
-      const r = image.data[index]
-      const g = image.data[index + 1]
-      const b = image.data[index + 2]
-      const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-      luminanceSum += luminance
-      luminanceSquaredSum += luminance * luminance
-      sampleCount += 1
-
-      const colorDistance = Math.hypot(r - borderColor[0], g - borderColor[1], b - borderColor[2])
-      const channelSpread = Math.max(r, g, b) - Math.min(r, g, b)
-      if (colorDistance > 34 || channelSpread > 42) {
-        foregroundSamples += 1
-        foregroundMask[gy * gridWidth + gx] = 1
-      }
-    }
-  }
-
-  const mean = luminanceSum / Math.max(1, sampleCount)
-  const variance = luminanceSquaredSum / Math.max(1, sampleCount) - mean * mean
-  const contrast = Math.sqrt(Math.max(0, variance))
-  const sampledPixels = Math.max(1, gridWidth * gridHeight)
-  const foregroundRatio = foregroundSamples / sampledPixels
-
-  const visited = new Uint8Array(foregroundMask.length)
-  let best = { samples: 0, minGX: gridWidth, minGY: gridHeight, maxGX: 0, maxGY: 0 }
-  const queue: number[] = []
-
-  for (let index = 0; index < foregroundMask.length; index += 1) {
-    if (!foregroundMask[index] || visited[index]) continue
-
-    let head = 0
-    let samples = 0
-    let minGX = gridWidth
-    let minGY = gridHeight
-    let maxGX = 0
-    let maxGY = 0
-    visited[index] = 1
-    queue.length = 0
-    queue.push(index)
-
-    while (head < queue.length) {
-      const current = queue[head]
-      head += 1
-      const gx = current % gridWidth
-      const gy = Math.floor(current / gridWidth)
-      samples += 1
-      minGX = Math.min(minGX, gx)
-      maxGX = Math.max(maxGX, gx)
-      minGY = Math.min(minGY, gy)
-      maxGY = Math.max(maxGY, gy)
-
-      const neighbors = [current - 1, current + 1, current - gridWidth, current + gridWidth]
-      for (const next of neighbors) {
-        if (next < 0 || next >= foregroundMask.length || visited[next] || !foregroundMask[next]) continue
-        const nextGX = next % gridWidth
-        if (Math.abs(nextGX - gx) > 1) continue
-        visited[next] = 1
-        queue.push(next)
-      }
-    }
-
-    if (samples > best.samples) best = { samples, minGX, minGY, maxGX, maxGY }
-  }
-
-  const subjectForegroundRatio = best.samples / sampledPixels
-  const minX = best.minGX * step
-  const minY = best.minGY * step
-  const maxX = Math.min(canvas.width - 1, best.maxGX * step)
-  const maxY = Math.min(canvas.height - 1, best.maxGY * step)
-  const hasForeground =
-    best.samples > 0 &&
-    maxX > minX &&
-    maxY > minY &&
-    (maxX - minX) * (maxY - minY) > canvas.width * canvas.height * 0.035 &&
-    subjectForegroundRatio >= 0.018 &&
-    foregroundRatio <= 0.72
-  if (!hasForeground || contrast < 8) {
-    return {
-      personDetected: false,
-      personCount: 0,
-      image: { width: canvas.width, height: canvas.height },
-      detections: [],
-      score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Waiting for full outfit" },
-      fitContext: "Position full outfit in frame",
-      recommendation: "",
-    }
-  }
-
-  const x = clamp(minX - (maxX - minX) * 0.12, 0, canvas.width - 1)
-  const y = clamp(minY - (maxY - minY) * 0.08, 0, canvas.height - 1)
-  const right = clamp(maxX + (maxX - minX) * 0.12, x + 1, canvas.width)
-  const bottom = clamp(maxY + (maxY - minY) * 0.08, y + 1, canvas.height)
-  const width = right - x
-  const height = bottom - y
-  const boxAreaRatio = (width * height) / (canvas.width * canvas.height)
-  const foregroundDensity = subjectForegroundRatio / Math.max(boxAreaRatio, 0.01)
-  const isReclined = width > height * 1.15
-  const coverageRatio = isReclined ? width / canvas.width : height / canvas.height
-  const crossAxisRatio = isReclined ? height / canvas.height : width / canvas.width
-  const bottomVisible = isReclined ? right > canvas.width * 0.66 : bottom > canvas.height * 0.68
-  const minimumCoverage = cameraMode === "user" ? 0.54 : 0.5
-  const subjectShapeLooksHuman = isReclined
-    ? width / canvas.width >= 0.52 && height / canvas.height >= 0.2 && height / canvas.height <= 0.72
-    : height / canvas.height >= minimumCoverage && width / canvas.width >= 0.14 && height > width * 0.85
-  const topRegion: [number, number, number, number] = isReclined
-    ? [x + width * 0.12, y + height * 0.18, x + width * 0.42, y + height * 0.78]
-    : [x + width * 0.16, y + height * 0.18, x + width * 0.84, y + height * 0.5]
-  const bottomRegion: [number, number, number, number] = isReclined
-    ? [x + width * 0.42, y + height * 0.22, x + width * 0.82, y + height * 0.82]
-    : [x + width * 0.2, y + height * 0.5, x + width * 0.8, y + height * 0.86]
-  const hasTopAndBottom =
-    subjectShapeLooksHuman &&
-    coverageRatio >= minimumCoverage &&
-    crossAxisRatio >= 0.2 &&
-    bottomVisible &&
-    foregroundDensity >= 0.08 &&
-    regionHasClothingSignal(image, borderColor, topRegion) &&
-    regionHasClothingSignal(image, borderColor, bottomRegion)
-
-  if (!hasTopAndBottom) {
-    return {
-      personDetected: false,
-      personCount: 0,
-      image: { width: canvas.width, height: canvas.height },
-      detections: [],
-      score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Show top and bottom" },
-      fitContext: "Move back to show outfit",
-      recommendation: "",
-    }
-  }
-
-  const colors: [number, number, number][] = isReclined
-    ? [
-        averageRegionColor(image, ...topRegion),
-        averageRegionColor(image, ...bottomRegion),
-        averageRegionColor(image, x + width * 0.7, y + height * 0.28, x + width * 0.96, y + height * 0.86),
-      ]
-    : [
-        averageRegionColor(image, ...topRegion),
-        averageRegionColor(image, ...bottomRegion),
-        averageRegionColor(image, x + width * 0.2, y + height * 0.72, x + width * 0.8, y + height * 0.92),
-      ]
-  const harmony = Math.round(scoreColorHarmony(colors) * 100)
-  const compatibility = Math.round(scoreCompatibility(colors) * 100)
-  const overall = Math.round((harmony * 0.4 + compatibility * 0.45) / 0.85)
-
-  return {
-    personDetected: true,
-    personCount: 1,
-    image: { width: canvas.width, height: canvas.height },
-    detections: [{ label: "person", confidence: hasForeground ? 0.72 : 0.55, x, y, w: width, h: height, color: "#38bdf8" }],
-    score: { overall, colorHarmony: harmony, compatibility, verdict: localVerdict(overall) },
-    fitContext: isReclined ? "Reclined outfit analysis" : "Live outfit analysis",
-    recommendation: localRecommendation(overall, harmony, compatibility, isReclined ? "reclined" : "upright"),
-  }
 }
 
 export default function Page() {
@@ -572,34 +253,27 @@ export default function Page() {
 
       applyAnalysisResult(result, boxes)
     } catch {
-      const localResult = ENABLE_LOCAL_ANALYZER ? analyzeCanvasLocally(captureCanvasRef.current, cameraMode) : null
-      if (localResult) {
-        const boxes = localResult.personDetected ? normalizeDetections(localResult) : []
-
-        applyAnalysisResult(localResult, boxes)
-      } else {
-        currentDetections.current = []
-        renderBoxes.current = []
-        analysisImageSize.current = null
-        displayedScore.current = null
-        recommendationSubject.current = null
-        lastRecommendation.current = ""
-        setDetections([])
-        setScore({
-          overall: 0,
-          colorHarmony: 0,
-          compatibility: 0,
-          verdict: "Waiting for full outfit",
-        })
-        setFitContext("Position full outfit in frame")
-        setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
-      }
+      currentDetections.current = []
+      renderBoxes.current = []
+      analysisImageSize.current = null
+      displayedScore.current = null
+      recommendationSubject.current = null
+      lastRecommendation.current = ""
+      setDetections([])
+      setScore({
+        overall: 0,
+        colorHarmony: 0,
+        compatibility: 0,
+        verdict: "Waiting for full outfit",
+      })
+      setFitContext("Position full outfit in frame")
+      setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
     } finally {
       window.clearTimeout(timeout)
       requestInFlight.current = false
       setIsAnalyzing(false)
     }
-  }, [applyAnalysisResult, cameraMode, captureFrame])
+  }, [applyAnalysisResult, captureFrame])
 
   const drawDetections = useCallback(() => {
     const video = videoRef.current
