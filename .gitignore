@@ -4,3 +4,9 @@ dist/
 build/
 *.log
 yolov8*.pt
+*.pth
+.env
+.env.local
+.env.*.local
+__pycache__/
+*.py[cod]

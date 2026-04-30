@@ -170,6 +170,7 @@ export default function Page() {
   const [entered, setEntered] = useState(false)
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
   const [showExtensionModal, setShowExtensionModal] = useState(false)
+  const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -605,45 +606,101 @@ export default function Page() {
             onClick={() => setShowExtensionModal(false)}
           >
             <div
-              className="relative w-full max-w-md rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl"
+              className="relative flex max-h-[90vh] w-full max-w-md flex-col rounded-2xl border border-white/15 bg-[#0a0a0a] text-white shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <button
-                onClick={() => setShowExtensionModal(false)}
-                className="absolute right-4 top-4 text-white/40 transition hover:text-white"
-              >
-                ✕
-              </button>
-              <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-sky-400">Chrome Extension</p>
-              <h2 className="mb-3 text-2xl font-bold">Shopping with Fitza</h2>
-              <p className="mb-6 text-sm leading-6 text-white/60">
-                Browse Amazon and instantly see which outfit pieces pair best with anything you&apos;re about to buy — colours matched, compatibility scored.
-              </p>
-              <ol className="mb-6 space-y-4">
-                {[
-                  ["Download", "Grab the extension folder from our GitHub repository."],
-                  ["Enable Dev Mode", "Open Chrome → Extensions → toggle Developer Mode on."],
-                  ["Load Unpacked", "Click \"Load unpacked\" and select the chrome-extension folder."],
-                  ["Shop on Amazon", "Visit any Amazon product and click \"Find Outfit Match with Fitza\" near the cart."],
-                ].map(([step, desc], i) => (
-                  <li key={step} className="flex gap-3">
-                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-300">
-                      {i + 1}
-                    </span>
-                    <span className="text-sm leading-6 text-white/80">
-                      <strong className="text-white">{step}</strong> — {desc}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <a
-                href="https://github.com/teambuilder808-web/neural-ai"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block rounded-full bg-sky-400 px-6 py-3 text-center font-semibold text-black transition hover:bg-sky-300"
-              >
-                View on GitHub →
-              </a>
+              {/* Header */}
+              <div className="shrink-0 px-8 pb-0 pt-8">
+                <button
+                  onClick={() => setShowExtensionModal(false)}
+                  className="absolute right-4 top-4 text-white/40 transition hover:text-white"
+                >
+                  ✕
+                </button>
+                <h2 className="mb-5 text-2xl font-bold">Shopping with Fitza</h2>
+
+                {/* Tab switcher */}
+                <div className="grid grid-cols-2 gap-1 rounded-full bg-white/10 p-1">
+                  {(["extension", "bookmarklet"] as const).map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => setExtensionModalTab(t)}
+                      className={`rounded-full py-2 text-sm font-semibold capitalize transition ${
+                        extensionModalTab === t ? "bg-sky-400 text-black" : "text-white/60 hover:text-white"
+                      }`}
+                    >
+                      {t === "extension" ? "Chrome Extension" : "Bookmarklet"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Scrollable body */}
+              <div className="overflow-y-auto px-8 pb-8 pt-6">
+                {extensionModalTab === "extension" ? (
+                  <>
+                    <p className="mb-6 text-sm leading-6 text-white/60">
+                      Install the unpacked extension in Chrome for automatic outfit suggestions on every Amazon product page.
+                    </p>
+                    <ol className="mb-6 space-y-4">
+                      {[
+                        ["Download", "Grab the extension folder from our GitHub repository."],
+                        ["Enable Dev Mode", "Open Chrome → Extensions → toggle Developer Mode on."],
+                        ["Load Unpacked", "Click \"Load unpacked\" and select the chrome-extension folder."],
+                        ["Shop on Amazon", "Visit any product and click \"Find Outfit Match with Fitza\" near the cart."],
+                      ].map(([step, desc], i) => (
+                        <li key={step} className="flex gap-3">
+                          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-300">
+                            {i + 1}
+                          </span>
+                          <span className="text-sm leading-6 text-white/80">
+                            <strong className="text-white">{step}</strong> — {desc}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                    <a
+                      href="https://github.com/teambuilder808-web/neural-ai"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block rounded-full bg-sky-400 px-6 py-3 text-center font-semibold text-black transition hover:bg-sky-300"
+                    >
+                      View on GitHub →
+                    </a>
+                  </>
+                ) : (
+                  <>
+                    <p className="mb-6 text-sm leading-6 text-white/60">
+                      No install required. Drag one button to your browser bar — then click it on any Amazon product page for instant outfit suggestions.
+                    </p>
+                    <ol className="mb-6 space-y-4">
+                      {[
+                        ["Show your bookmarks bar", "Chrome / Edge: Ctrl+Shift+B  ·  Mac: ⌘+Shift+B"],
+                        ["Open the install page", "Click the button below to open the Fitza bookmarklet page."],
+                        ["Drag to your bar", "Drag the blue \"Fitza Outfit Match\" button onto your bookmarks bar."],
+                        ["Use it on Amazon", "Open any clothing product page and click the bookmark — done."],
+                      ].map(([step, desc], i) => (
+                        <li key={step} className="flex gap-3">
+                          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-300">
+                            {i + 1}
+                          </span>
+                          <span className="text-sm leading-6 text-white/80">
+                            <strong className="text-white">{step}</strong> — {desc}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                    <a
+                      href="/bookmarklet.html"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block rounded-full bg-sky-400 px-6 py-3 text-center font-semibold text-black transition hover:bg-sky-300"
+                    >
+                      Open Install Page →
+                    </a>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         )}

@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fitza AI — Bookmarklet Install</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0a0a0a;
+      color: #fff;
+      font-family: Arial, Helvetica, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 20px;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: #111;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 16px;
+      padding: 40px;
+    }
+
+    .logo {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #38bdf8;
+      margin-bottom: 24px;
+    }
+
+    h1 {
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.3;
+      margin-bottom: 10px;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      color: rgba(255,255,255,0.5);
+      line-height: 1.6;
+      margin-bottom: 36px;
+    }
+
+    /* ── Drag target ── */
+    .drag-area {
+      background: rgba(56,189,248,0.06);
+      border: 2px dashed rgba(56,189,248,0.35);
+      border-radius: 12px;
+      padding: 28px 20px;
+      text-align: center;
+      margin-bottom: 36px;
+    }
+
+    .drag-area p {
+      font-size: 12px;
+      color: rgba(255,255,255,0.4);
+      margin-bottom: 16px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .bookmarklet-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 22px;
+      background: linear-gradient(135deg, #0ea5e9, #38bdf8);
+      color: #000;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      border-radius: 8px;
+      text-decoration: none;
+      cursor: grab;
+      user-select: none;
+      transition: opacity 0.15s;
+    }
+
+    .bookmarklet-link:hover { opacity: 0.88; }
+    .bookmarklet-link:active { cursor: grabbing; }
+
+    /* ── Steps ── */
+    .steps { display: flex; flex-direction: column; gap: 16px; margin-bottom: 32px; }
+
+    .step {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+    }
+
+    .step-num {
+      min-width: 26px;
+      height: 26px;
+      background: rgba(56,189,248,0.12);
+      border: 1px solid rgba(56,189,248,0.25);
+      border-radius: 50%;
+      font-size: 11px;
+      font-weight: 700;
+      color: #38bdf8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 1px;
+    }
+
+    .step-text {
+      font-size: 13px;
+      color: rgba(255,255,255,0.7);
+      line-height: 1.6;
+    }
+
+    .step-text strong { color: #fff; }
+
+    /* ── Copy fallback ── */
+    .copy-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 32px;
+    }
+
+    .copy-input {
+      flex: 1;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 6px;
+      color: rgba(255,255,255,0.4);
+      font-size: 11px;
+      font-family: monospace;
+      padding: 8px 10px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      cursor: default;
+    }
+
+    .copy-btn {
+      padding: 8px 14px;
+      background: rgba(56,189,248,0.12);
+      border: 1px solid rgba(56,189,248,0.25);
+      border-radius: 6px;
+      color: #38bdf8;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s;
+    }
+
+    .copy-btn:hover { background: rgba(56,189,248,0.2); }
+    .copy-btn.copied { color: #4ade80; border-color: rgba(74,222,128,0.3); background: rgba(74,222,128,0.08); }
+
+    /* ── Note ── */
+    .note {
+      font-size: 11px;
+      color: rgba(255,255,255,0.25);
+      line-height: 1.7;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      padding-top: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">✦ FITZA AI</div>
+    <h1>Outfit suggestions on Amazon — no extension needed</h1>
+    <p class="subtitle">
+      Add the Fitza bookmarklet to your browser bar. One click on any Amazon
+      product page shows a matching outfit panel, instantly.
+    </p>
+
+    <!-- ── Drag target ── -->
+    <div class="drag-area">
+      <p>Drag this button to your bookmarks bar</p>
+      <!-- bookmarklet href is set by the inline script below -->
+      <a class="bookmarklet-link" id="fitza-bm" href="#">✦&nbsp;&nbsp;Fitza Outfit Match</a>
+    </div>
+
+    <!-- ── Steps ── -->
+    <div class="steps">
+      <div class="step">
+        <span class="step-num">1</span>
+        <span class="step-text">
+          Make sure your <strong>bookmarks bar is visible</strong>
+          (Chrome: <kbd>Ctrl+Shift+B</kbd> / <kbd>⌘+Shift+B</kbd>).
+        </span>
+      </div>
+      <div class="step">
+        <span class="step-num">2</span>
+        <span class="step-text">
+          <strong>Drag the blue button above</strong> to your bookmarks bar and drop it there.
+        </span>
+      </div>
+      <div class="step">
+        <span class="step-num">3</span>
+        <span class="step-text">
+          Open any <strong>Amazon clothing product page</strong>
+          (the URL should contain <code>/dp/</code>).
+        </span>
+      </div>
+      <div class="step">
+        <span class="step-num">4</span>
+        <span class="step-text">
+          Click <strong>Fitza Outfit Match</strong> in your bookmarks bar — a panel slides
+          in with 3 complementary outfit suggestions. Click any to search Amazon.
+        </span>
+      </div>
+    </div>
+
+    <!-- ── Manual copy fallback ── -->
+    <p style="font-size:12px;color:rgba(255,255,255,0.35);margin-bottom:8px;">
+      Can't drag? Copy the code and add it manually as a bookmark URL:
+    </p>
+    <div class="copy-row">
+      <div class="copy-input" id="bm-preview">Loading…</div>
+      <button class="copy-btn" id="copy-btn">Copy</button>
+    </div>
+
+    <p class="note">
+      Works on Amazon.com, Amazon.co.uk, Amazon.ca, and Amazon.com.au &nbsp;·&nbsp;
+      No data is sent anywhere &nbsp;·&nbsp; All suggestions are computed in-browser &nbsp;·&nbsp;
+      Does not work on Firefox for Android or iOS browsers (bookmarklets are desktop-only).
+    </p>
+  </div>
+
+  <script>
+    // The bookmarklet code is a self-contained IIFE with all data inlined.
+    // Written as a template literal so it's readable here and reliable in all browsers
+    // (no fn.toString() tricks). No backticks appear in the code itself.
+    var bookmarkletCode = `(function(){
+var C={"top":["t-shirt","tshirt","shirt","blouse","top","sweater","hoodie","sweatshirt","pullover","polo","cardigan","camisole","tank","tee"],"bottom":["jeans","pants","trouser","shorts","skirt","leggings","chino","jogger","sweatpant","cargo","culottes","slacks"],"shoes":["shoe","sneaker","boot","heel","loafer","sandal","flat","moccasin","oxford","pump","slipper","clog"],"dress":["dress","jumpsuit","romper","gown","maxi","midi"],"outerwear":["jacket","coat","parka","blazer","windbreaker","trench","bomber","puffer","anorak"]};
+var CL=["black","white","grey","gray","navy","blue","red","green","brown","beige","tan","khaki","cream","pink","purple","yellow","orange","burgundy","olive","charcoal","camel","coral","teal"];
+var CP={"black":["white","grey","navy","beige","camel"],"white":["navy","black","grey","khaki","olive"],"grey":["white","navy","black","burgundy","camel"],"gray":["white","navy","black","burgundy","camel"],"navy":["white","beige","grey","camel","cream"],"blue":["white","grey","khaki","tan","beige"],"beige":["navy","white","brown","olive","burgundy"],"tan":["white","navy","olive","brown"],"khaki":["white","navy","olive","brown"],"brown":["beige","white","cream","olive","tan"],"olive":["white","beige","navy","brown","tan"],"burgundy":["grey","navy","white","beige","camel"],"camel":["white","navy","black","grey","burgundy"],"red":["white","navy","black","grey"],"pink":["grey","white","navy","beige"],"green":["white","beige","khaki","brown"],"teal":["white","navy","beige","grey"],"coral":["white","navy","beige","grey"]};
+var SG={"top":[{"label":"Slim Fit Jeans","query":"slim fit jeans"},{"label":"Chino Trousers","query":"chino trousers"},{"label":"Tailored Shorts","query":"tailored shorts"}],"bottom":[{"label":"Plain T-Shirt","query":"plain cotton t-shirt"},{"label":"Button-Up Shirt","query":"casual button up shirt"},{"label":"Ribbed Knit Sweater","query":"ribbed knit sweater"}],"shoes":[{"label":"Slim Fit Jeans","query":"slim fit jeans"},{"label":"Oxford Shirt","query":"oxford button-down shirt"},{"label":"Chino Trousers","query":"chino trousers"}],"dress":[{"label":"Strappy Sandals","query":"strappy heeled sandals women"},{"label":"Ankle Boots","query":"ankle boots women"},{"label":"Crossbody Bag","query":"leather crossbody bag"}],"outerwear":[{"label":"Plain White Tee","query":"plain white t-shirt"},{"label":"Slim Fit Jeans","query":"slim fit jeans"},{"label":"Chelsea Boots","query":"chelsea boots"}],"default":[{"label":"Classic White Tee","query":"classic white t-shirt"},{"label":"Slim Fit Jeans","query":"slim fit jeans"},{"label":"Casual Sneakers","query":"casual white sneakers"}]};
+var CSS='#fitza-panel{position:fixed;top:0;right:0;width:320px;height:100vh;background:#0a0a0a;color:#fff;font-family:Arial,Helvetica,sans-serif;z-index:2147483647;box-shadow:-6px 0 32px rgba(0,0,0,0.6);border-left:1px solid rgba(255,255,255,0.1);transform:translateX(100%);transition:transform 0.3s cubic-bezier(.4,0,.2,1);overflow-y:auto;display:flex;flex-direction:column}#fitza-panel.fitza-open{transform:translateX(0)}#fitza-panel.fitza-close{transform:translateX(100%)}.fitza-head{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;background:#111;border-bottom:1px solid rgba(255,255,255,0.08);position:sticky;top:0}.fitza-logo{font-size:15px;font-weight:700;letter-spacing:1.5px;color:#38bdf8}.fitza-x{background:none;border:none;color:rgba(255,255,255,0.4);font-size:18px;cursor:pointer;line-height:1;padding:4px 6px;border-radius:4px;transition:color .15s}.fitza-x:hover{color:#fff}.fitza-body{padding:20px;flex:1}.fitza-tag{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:#38bdf8;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.25);border-radius:99px;padding:3px 10px;margin-bottom:14px}.fitza-title{font-size:14px;font-weight:600;color:#fff;margin-bottom:4px}.fitza-sub{font-size:12px;color:rgba(255,255,255,.5);margin-bottom:20px;line-height:1.5}.fitza-items{display:flex;flex-direction:column;gap:10px}.fitza-item{display:flex;align-items:center;gap:12px;padding:13px 14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:10px;text-decoration:none;color:inherit;transition:background .15s,border-color .15s}.fitza-item:hover{background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.4)}.fitza-num{font-size:11px;font-weight:700;color:#38bdf8;min-width:22px;height:22px;display:flex;align-items:center;justify-content:center;background:rgba(56,189,248,.12);border-radius:50%}.fitza-info{flex:1}.fitza-name{font-size:13px;font-weight:600;color:#fff}.fitza-hint{font-size:11px;color:#38bdf8;margin-top:2px}.fitza-arr{color:rgba(255,255,255,.25);font-size:14px}.fitza-note{font-size:11px;color:rgba(255,255,255,.3);margin-top:20px;line-height:1.6;padding-top:16px;border-top:1px solid rgba(255,255,255,.06)}';
+if(!location.pathname.includes('/dp/')){alert('Fitza: Open an Amazon clothing product page first (URL must contain /dp/).');return;}
+var ex=document.getElementById('fitza-panel');
+if(ex){ex.classList.toggle('fitza-open');ex.classList.toggle('fitza-close');return;}
+if(!document.getElementById('fitza-styles')){var st=document.createElement('style');st.id='fitza-styles';st.textContent=CSS;document.head.appendChild(st);}
+var tel=document.getElementById('productTitle');
+var title=tel?tel.textContent.trim():document.title;
+var bc=(document.querySelector('#wayfinding-breadcrumbs_feature_div')||{}).textContent||'';
+var sc=((document.querySelector('#variation_color_name .selection')||{}).textContent||'').trim();
+var ft=title+' '+bc;
+var cat='default';
+for(var k in C){if(C[k].some(function(w){return ft.toLowerCase().indexOf(w)!==-1;})){cat=k;break;}}
+var col=sc.toLowerCase()||(function(){var l=title.toLowerCase();for(var i=0;i<CL.length;i++){if(l.indexOf(CL[i])!==-1)return CL[i];}return null;})();
+var cols=(col&&CP[col])?CP[col]:['black','white','navy'];
+var sg=SG[cat]||SG['default'];
+var catLbl=cat==='default'?'clothing item':cat;
+var colLbl=col?' in <strong>'+col+'</strong>':'';
+var panel=document.createElement('div');
+panel.id='fitza-panel';
+panel.innerHTML='<div class="fitza-head"><span class="fitza-logo">✶ FITZA AI</span><button class="fitza-x" id="fitza-close-btn">✕</button></div>'
++'<div class="fitza-body"><span class="fitza-tag">Outfit Match</span>'
++'<p class="fitza-title">You\'re viewing a <strong>'+catLbl+'</strong>'+colLbl+'.</p>'
++'<p class="fitza-sub">Here are pieces that complement it for a complete, cohesive look:</p>'
++'<div class="fitza-items">'+sg.map(function(s,i){var mc=i===0?cols[0]:i===1?cols[1]:null;var q=mc?mc+' '+s.query:s.query;var url='https://www.amazon.com/s?k='+encodeURIComponent(q);return'<a href="'+url+'" target="_blank" rel="noopener" class="fitza-item"><span class="fitza-num">'+(i+1)+'</span><span class="fitza-info"><span class="fitza-name">'+s.label+'</span>'+(mc?'<span class="fitza-hint">in '+mc+' — harmonises with '+(col||'your item')+'</span>':'')+'</span><span class="fitza-arr">→</span></a>';}).join('')
++'</div><p class="fitza-note">Suggestions are based on colour harmony rules from Fitza AI. Click any item to search Amazon.</p></div>';
+document.body.appendChild(panel);
+document.getElementById('fitza-close-btn').addEventListener('click',function(){panel.classList.remove('fitza-open');panel.classList.add('fitza-close');});
+requestAnimationFrame(function(){panel.classList.remove('fitza-close');panel.classList.add('fitza-open');});
+})();`;
+
+    var bookmarkletUrl = 'javascript:' + bookmarkletCode.replace(/\n/g, '');
+
+    document.getElementById('fitza-bm').href = bookmarkletUrl;
+    document.getElementById('bm-preview').textContent = bookmarkletUrl.slice(0, 80) + '…';
+
+    document.getElementById('copy-btn').addEventListener('click', function() {
+      navigator.clipboard.writeText(bookmarkletUrl).then(function() {
+        var btn = document.getElementById('copy-btn');
+        btn.textContent = 'Copied!';
+        btn.classList.add('copied');
+        setTimeout(function() { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
+      });
+    });
+  </script>
+</body>
+</html>
