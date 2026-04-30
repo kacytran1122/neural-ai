@@ -314,7 +314,6 @@ def item_regions(person_crop, person_box):
         regions = [
             ("upper outfit", (0.12, 0.18, 0.42, 0.78), "#38bdf8"),
             ("middle outfit", (0.4, 0.22, 0.72, 0.82), "#f97316"),
-            ("lower outfit", (0.7, 0.28, 0.96, 0.86), "#a3e635"),
         ]
     else:
         # top ends at 57% and bottom starts at 60% to leave a gap over the shirt hem
@@ -322,7 +321,6 @@ def item_regions(person_crop, person_box):
         regions = [
             ("top", (0.16, 0.18, 0.84, 0.57), "#38bdf8"),
             ("bottom", (0.2, 0.60, 0.8, 0.80), "#f97316"),
-            ("shoes", (0.18, 0.80, 0.82, 0.96), "#a3e635"),
         ]
 
     detections = []

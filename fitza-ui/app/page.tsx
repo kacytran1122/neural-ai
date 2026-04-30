@@ -726,7 +726,7 @@ export default function Page() {
                     setActiveTab(tab)
                     map[tab].current?.scrollIntoView({ behavior: "smooth" })
                   }}
-                  className={`border-b-2 pb-2 capitalize transition ${
+                  className={`cursor-pointer border-b-2 pb-2 capitalize transition ${
                     activeTab === tab ? "border-sky-400 text-sky-300" : "border-transparent text-white/70"
                   }`}
                 >
@@ -755,7 +755,7 @@ export default function Page() {
               <div className="relative flex flex-wrap gap-3">
                 <button
                   onClick={() => setEntered(true)}
-                  className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
                 >
                   Try Fitza
                 </button>
@@ -764,7 +764,7 @@ export default function Page() {
                     setShowComingSoon(true)
                     setTimeout(() => setShowComingSoon(false), 3000)
                   }}
-                  className="inline-flex items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
                 >
                   Shopping with Fitza
                 </button>
@@ -892,10 +892,10 @@ export default function Page() {
               }}
               className={`flex items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold transition ${
                 cameraMode === mode.value
-                  ? "bg-sky-400 text-black"
+                  ? "cursor-pointer bg-sky-400 text-black"
                   : isCameraModeDisabled(mode.value, isPhone)
                     ? "cursor-not-allowed text-white/35"
-                    : "text-white/75 hover:bg-white/10 hover:text-white"
+                    : "cursor-pointer text-white/75 hover:bg-white/10 hover:text-white"
               }`}
             >
               <Camera size={15} />
@@ -968,7 +968,7 @@ export default function Page() {
                 return !current
               })
             }}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sky-400 text-black transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:bg-white/20 disabled:text-white/40"
+            className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full bg-sky-400 text-black transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:bg-white/20 disabled:text-white/40"
           >
             <HelpCircle size={22} />
           </button>
