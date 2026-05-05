@@ -103,6 +103,33 @@ def dominant_color(region):
     return pixels[mask].mean(axis=0).astype(np.uint8)
 
 
+def dominant_color_no_skin(region):
+    """dominant_color with skin-toned pixels removed before sampling.
+
+    Skin pixels satisfy R > G > B with a warm cast (covers light-to-medium
+    tones). Falls back to the full pixel set if >75% would be filtered.
+    """
+    pixels = np.asarray(region.convert("RGB"), dtype=np.uint8).reshape(-1, 3)
+    if len(pixels) == 0:
+        return np.array([128, 128, 128], dtype=np.uint8)
+
+    sample_stride = max(1, len(pixels) // 10000)
+    pixels = pixels[::sample_stride]
+
+    r = pixels[:, 0].astype(np.int16)
+    g = pixels[:, 1].astype(np.int16)
+    b = pixels[:, 2].astype(np.int16)
+    is_skin = (r > g) & (g > b) & ((r - b) > 25) & (r > 90) & (r < 245)
+    non_skin = pixels[~is_skin]
+
+    work = non_skin if len(non_skin) >= len(pixels) * 0.25 else pixels
+    quantized = (work // 32).astype(np.int16)
+    bins, counts = np.unique(quantized, axis=0, return_counts=True)
+    winner = bins[int(np.argmax(counts))]
+    mask = np.all(quantized == winner, axis=1)
+    return work[mask].mean(axis=0).astype(np.uint8)
+
+
 def average_color(region):
     pixels = np.asarray(region.convert("RGB"), dtype=np.float32).reshape(-1, 3)
     if len(pixels) == 0:
@@ -311,16 +338,21 @@ def item_regions(person_crop, person_box):
     absolute_y = int(y1)
 
     if width > height * 1.15:
+        # Reclined pose: split left/right across the frame.
+        # Kept wider horizontally because hands lie along the body axis in this pose.
         regions = [
-            ("upper outfit", (0.12, 0.18, 0.42, 0.78), "#38bdf8"),
-            ("middle outfit", (0.4, 0.22, 0.72, 0.82), "#f97316"),
+            ("top",    (0.12, 0.22, 0.42, 0.76), "#38bdf8"),
+            ("bottom", (0.42, 0.22, 0.78, 0.76), "#f97316"),
         ]
     else:
-        # top ends at 57% and bottom starts at 60% to leave a gap over the shirt hem
-        # zone (~50-58% of the person crop), preventing the hem from being read as pants.
+        # Upright pose.
+        # Horizontal bounds are kept tight (28-72%) to exclude arms and hands,
+        # which typically appear near the sides of the person bounding box.
+        # A 6% gap between top (ends at 52%) and bottom (starts at 58%) prevents
+        # the shirt hem from being read as part of the trousers.
         regions = [
-            ("top", (0.16, 0.18, 0.84, 0.57), "#38bdf8"),
-            ("bottom", (0.2, 0.60, 0.8, 0.80), "#f97316"),
+            ("top",    (0.28, 0.15, 0.72, 0.52), "#38bdf8"),
+            ("bottom", (0.28, 0.58, 0.72, 0.82), "#f97316"),
         ]
 
     detections = []
@@ -331,7 +363,7 @@ def item_regions(person_crop, person_box):
         right = int(width * bounds[2])
         bottom = int(height * bounds[3])
         crop = person_crop.crop((left, top, right, bottom))
-        colors.append(dominant_color(crop))
+        colors.append(dominant_color_no_skin(crop))
         detections.append(
             {
                 "label": label,
@@ -442,11 +474,11 @@ def analyze(image_path):
         )
     )
     if is_reclined:
-        top_region = person_crop.crop((int(box_width * 0.12), int(box_height * 0.18), int(box_width * 0.42), int(box_height * 0.78)))
-        bottom_region = person_crop.crop((int(box_width * 0.42), int(box_height * 0.22), int(box_width * 0.82), int(box_height * 0.82)))
+        top_region    = person_crop.crop((int(box_width * 0.12), int(box_height * 0.22), int(box_width * 0.42), int(box_height * 0.76)))
+        bottom_region = person_crop.crop((int(box_width * 0.42), int(box_height * 0.22), int(box_width * 0.78), int(box_height * 0.76)))
     else:
-        top_region = person_crop.crop((int(box_width * 0.16), int(box_height * 0.18), int(box_width * 0.84), int(box_height * 0.57)))
-        bottom_region = person_crop.crop((int(box_width * 0.2), int(box_height * 0.60), int(box_width * 0.8), int(box_height * 0.86)))
+        top_region    = person_crop.crop((int(box_width * 0.28), int(box_height * 0.15), int(box_width * 0.72), int(box_height * 0.52)))
+        bottom_region = person_crop.crop((int(box_width * 0.28), int(box_height * 0.58), int(box_width * 0.72), int(box_height * 0.82)))
 
     has_top_and_bottom = (
         coverage_ratio >= 0.56

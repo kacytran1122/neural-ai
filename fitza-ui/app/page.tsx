@@ -154,6 +154,7 @@ export default function Page() {
   const seenRecommendations = useRef<Set<string>>(new Set())
   const lastSpokenScore = useRef<number>(0)
   const scoreOverallRef = useRef<number>(0)
+  const recommendationLockedUntilRef = useRef<number>(0)
   const scoringWindowRef = useRef<{
     startTime: number
     scores: number[]
@@ -182,8 +183,9 @@ export default function Page() {
 
   const [entered, setEntered] = useState(false)
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
-  const [showExtensionModal, setShowExtensionModal] = useState(false)
-  const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
+  // const [showExtensionModal, setShowExtensionModal] = useState(false)
+  // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
+  const [showComingSoon, setShowComingSoon] = useState(false)
   const [showConsentModal, setShowConsentModal] = useState(false)
 
   const homeRef = useRef<HTMLDivElement>(null)
@@ -230,8 +232,12 @@ export default function Page() {
       }
       displayedScore.current = null
       setScore(result.score)
-      setRecommendation("")
-      setShowRecommendation(false)
+      // Keep the last recommendation visible for its full lock window so the
+      // user has time to read it even if they briefly step out of frame.
+      if (Date.now() >= recommendationLockedUntilRef.current) {
+        setRecommendation("")
+        setShowRecommendation(false)
+      }
       return
     }
 
@@ -271,12 +277,14 @@ export default function Page() {
       setScoringProgress(0)
       scoringWindowRef.current = null
 
-      // Pick one contextual recommendation for this outfit — never repeat
+      // Pick one contextual recommendation for this outfit — never repeat.
+      // Lock the panel for 20 s so the user has time to read before it clears.
       const rec = selectRecommendation(finalScore, seenRecommendations.current)
       if (rec) {
         seenRecommendations.current.add(rec)
         setRecommendation(rec)
         setShowRecommendation(true)
+        recommendationLockedUntilRef.current = Date.now() + 20_000
       }
 
       if (finalScore.overall !== lastSpokenScore.current) {
@@ -601,6 +609,7 @@ export default function Page() {
   if (!entered) {
     return (
       <div className="relative h-screen w-screen overflow-hidden text-white">
+        {/* Extension modal — Coming Soon
         {showExtensionModal && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
@@ -705,6 +714,7 @@ export default function Page() {
             </div>
           </div>
         )}
+        */}
         <video autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover">
           <source src="/fashion.mp4" type="video/mp4" />
         </video>
@@ -758,11 +768,19 @@ export default function Page() {
                   Try Fitza
                 </button>
                 <button
-                  onClick={() => setShowExtensionModal(true)}
+                  onClick={() => {
+                    setShowComingSoon(true)
+                    setTimeout(() => setShowComingSoon(false), 3000)
+                  }}
                   className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
                 >
                   Shopping with Fitza
                 </button>
+                {showComingSoon && (
+                  <div className="absolute -bottom-12 left-0 rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold text-sky-200 backdrop-blur-sm ring-1 ring-white/15">
+                    Coming Soon. Stay tuned!
+                  </div>
+                )}
               </div>
             </div>
           </div>

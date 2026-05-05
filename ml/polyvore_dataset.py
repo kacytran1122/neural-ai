@@ -1,0 +1,280 @@
+"""
+Polyvore Outfits dataset loader and GNN model shared between training and inference.
+
+Expected dataset layout (set POLYVORE_ROOT env var or place at ml/polyvore_outfits/):
+
+    polyvore_outfits/
+    ├── images/                         # flat dir of <item_id>.jpg
+    ├── polyvore_item_metadata.json
+    └── nondisjoint/
+        ├── train.json
+        ├── valid.json
+        ├── test.json
+        ├── compatibility_train.txt
+        ├── compatibility_valid.txt
+        └── compatibility_test.txt
+
+Download:
+    Request the dataset from https://github.com/xthan/polyvore-dataset
+    or the ECCV-2019 version at https://github.com/mvasil/fashion-compatibility
+"""
+
+import json
+import os
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+import torch
+import torch.nn as nn
+from PIL import Image
+from torch.utils.data import Dataset
+
+# ── Paths ──────────────────────────────────────────────────────────────────────
+
+POLYVORE_ROOT = Path(os.getenv("POLYVORE_ROOT", Path(__file__).parent / "polyvore_outfits"))
+MODEL_PATH = Path(__file__).parent.parent / "item_compatibility_gnn.pth"
+
+# ── Category taxonomy (matches itemcompatibility.py) ──────────────────────────
+
+CATEGORY_TO_ID: Dict[str, int] = {
+    "top": 0, "bottom": 1, "outerwear": 2,
+    "dress": 3, "shoes": 4, "bag": 5, "accessory": 6,
+}
+ID_TO_CATEGORY = {v: k for k, v in CATEGORY_TO_ID.items()}
+NUM_CATEGORIES = len(CATEGORY_TO_ID)
+
+
+def category_name_to_id(name: str) -> int:
+    name = name.lower()
+    if any(k in name for k in ("shirt", "top", "blouse", "tee", "sweater", "hoodie", "tank", "camisole")):
+        return CATEGORY_TO_ID["top"]
+    if any(k in name for k in ("pant", "jean", "skirt", "short", "trouser", "legging", "bottom")):
+        return CATEGORY_TO_ID["bottom"]
+    if any(k in name for k in ("jacket", "coat", "blazer", "outer", "cardigan", "vest")):
+        return CATEGORY_TO_ID["outerwear"]
+    if any(k in name for k in ("dress", "romper", "jumpsuit", "gown")):
+        return CATEGORY_TO_ID["dress"]
+    if any(k in name for k in ("shoe", "boot", "sneaker", "heel", "sandal", "loafer", "flat")):
+        return CATEGORY_TO_ID["shoes"]
+    if any(k in name for k in ("bag", "purse", "clutch", "backpack", "tote", "satchel")):
+        return CATEGORY_TO_ID["bag"]
+    return CATEGORY_TO_ID["accessory"]
+
+
+def one_hot_category(cat_id: int) -> np.ndarray:
+    vec = np.zeros(NUM_CATEGORIES, dtype=np.float32)
+    vec[min(cat_id, NUM_CATEGORIES - 1)] = 1.0
+    return vec
+
+
+# ── CLIP embedding ─────────────────────────────────────────────────────────────
+
+_clip_model = None
+_clip_preprocess = None
+
+
+def load_clip():
+    global _clip_model, _clip_preprocess
+    if _clip_model is not None:
+        return _clip_model, _clip_preprocess
+    try:
+        import clip  # openai-clip
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        _clip_model, _clip_preprocess = clip.load("ViT-B/32", device=device)
+        _clip_model.eval()
+        return _clip_model, _clip_preprocess
+    except ImportError:
+        raise ImportError("openai-clip is required: pip install openai-clip")
+
+
+@torch.no_grad()
+def clip_embedding(image: Image.Image) -> np.ndarray:
+    model, preprocess = load_clip()
+    device = next(model.parameters()).device
+    tensor = preprocess(image).unsqueeze(0).to(device)
+    features = model.encode_image(tensor).squeeze(0).float().cpu().numpy()
+    norm = np.linalg.norm(features)
+    return features / (norm + 1e-8)
+
+
+# ── Color features ─────────────────────────────────────────────────────────────
+
+def _rgb_to_hsv(rgb: np.ndarray) -> np.ndarray:
+    r, g, b = rgb / 255.0
+    mx, mn = float(max(r, g, b)), float(min(r, g, b))
+    diff = mx - mn
+    if diff == 0:
+        h = 0.0
+    elif mx == r:
+        h = (60.0 * ((g - b) / diff) + 360.0) % 360.0
+    elif mx == g:
+        h = 60.0 * ((b - r) / diff) + 120.0
+    else:
+        h = 60.0 * ((r - g) / diff) + 240.0
+    s = 0.0 if mx == 0 else diff / mx
+    return np.array([h / 360.0, s, mx], dtype=np.float32)
+
+
+def color_features(image: Image.Image) -> np.ndarray:
+    """6-dim HSV statistics: [mean_H, mean_S, mean_V, std_H, std_S, std_V]"""
+    pixels = np.asarray(image.convert("RGB"), dtype=np.float32).reshape(-1, 3)
+    stride = max(1, len(pixels) // 2000)
+    pixels = pixels[::stride]
+    hsv = np.array([_rgb_to_hsv(p) for p in pixels])
+    return np.concatenate([hsv.mean(axis=0), hsv.std(axis=0)]).astype(np.float32)
+
+
+# ── Node feature ───────────────────────────────────────────────────────────────
+
+def item_node_features(image: Image.Image, category_name: str) -> np.ndarray:
+    """525-dim vector: 512 (CLIP) + 6 (color HSV stats) + 7 (category one-hot)."""
+    clip_feat = clip_embedding(image)        # (512,)
+    color_feat = color_features(image)       # (6,)
+    cat_id = category_name_to_id(category_name)
+    cat_feat = one_hot_category(cat_id)      # (7,)
+    return np.concatenate([clip_feat, color_feat, cat_feat]).astype(np.float32)
+
+
+# ── GNN (matches analyze_outfit.py / itemcompatibility.py) ────────────────────
+
+class _GCNLayer(nn.Module):
+    def __init__(self, in_dim: int, out_dim: int):
+        super().__init__()
+        self.linear = nn.Linear(in_dim, out_dim)
+
+    def forward(self, x: torch.Tensor, adj: torch.Tensor) -> torch.Tensor:
+        return torch.relu(self.linear(adj @ x))
+
+
+class ItemCompatibilityGNN(nn.Module):
+    INPUT_DIM = 525
+    HIDDEN_DIM = 256
+
+    def __init__(self):
+        super().__init__()
+        self.gcn1 = _GCNLayer(self.INPUT_DIM, self.HIDDEN_DIM)
+        self.gcn2 = _GCNLayer(self.HIDDEN_DIM, self.HIDDEN_DIM)
+        self.dropout = nn.Dropout(0.2)
+        self.graph_head = nn.Sequential(
+            nn.Linear(self.HIDDEN_DIM, 128),
+            nn.ReLU(),
+            nn.Linear(128, 1),
+            nn.Sigmoid(),
+        )
+
+    def forward(self, x: torch.Tensor, adj: torch.Tensor) -> torch.Tensor:
+        h = self.dropout(self.gcn1(x, adj))
+        h = self.dropout(self.gcn2(h, adj))
+        graph_emb = h.mean(dim=0)
+        return self.graph_head(graph_emb).squeeze(-1)
+
+
+def build_adj(n: int) -> torch.Tensor:
+    """Symmetrically normalised adjacency matrix with self-loops for n nodes."""
+    A = torch.ones(n, n)
+    degree = A.sum(dim=1)
+    D_inv_sqrt = torch.diag(1.0 / torch.sqrt(degree))
+    return D_inv_sqrt @ A @ D_inv_sqrt
+
+
+# ── Polyvore data loaders ──────────────────────────────────────────────────────
+
+def load_outfits(split: str = "train") -> List[Dict]:
+    path = POLYVORE_ROOT / "nondisjoint" / f"{split}.json"
+    with open(path) as f:
+        return json.load(f)
+
+
+def load_item_metadata() -> Dict[str, Dict]:
+    path = POLYVORE_ROOT / "polyvore_item_metadata.json"
+    with open(path) as f:
+        return json.load(f)
+
+
+def load_compatibility(split: str = "train") -> List[Tuple[int, str, List[str]]]:
+    """Returns list of (label, set_id, [item_index_str, ...]) tuples.
+
+    File format per line:  <label> <set_id> <item_idx1> <item_idx2> ...
+    label=1 → compatible outfit,  label=0 → incompatible.
+    """
+    path = POLYVORE_ROOT / "nondisjoint" / f"compatibility_{split}.txt"
+    entries: List[Tuple[int, str, List[str]]] = []
+    with open(path) as f:
+        for line in f:
+            parts = line.strip().split()
+            if len(parts) < 3:
+                continue
+            entries.append((int(parts[0]), parts[1], parts[2:]))
+    return entries
+
+
+# ── PyTorch Dataset ────────────────────────────────────────────────────────────
+
+class PolyvoreCompatibilityDataset(Dataset):
+    """Binary compatibility classification over Polyvore Outfits.
+
+    Each sample is a variable-length outfit (≥2 items).
+    __getitem__ returns (node_features, adj_matrix, label) or None if the
+    outfit cannot be loaded (filtered out by the collate function).
+    """
+
+    def __init__(self, split: str = "train", max_items: int = 8):
+        self.images_dir = POLYVORE_ROOT / "images"
+        self.metadata = load_item_metadata()
+        self.max_items = max_items
+
+        # set_id → {item_index_str → item_id}
+        outfits = load_outfits(split)
+        self.outfit_index: Dict[str, Dict[str, str]] = {
+            outfit["set_id"]: {
+                str(item["index"]): str(item["item_id"])
+                for item in outfit["items"]
+            }
+            for outfit in outfits
+        }
+
+        self.entries = load_compatibility(split)
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+    def _load_item(self, item_id: str) -> Optional[np.ndarray]:
+        img_path = self.images_dir / f"{item_id}.jpg"
+        if not img_path.exists():
+            return None
+        meta = self.metadata.get(item_id, {})
+        category = meta.get("semantic_category", "accessory")
+        if not isinstance(category, str):
+            category = ID_TO_CATEGORY.get(int(category) % NUM_CATEGORIES, "accessory")
+        try:
+            image = Image.open(img_path).convert("RGB")
+            return item_node_features(image, category)
+        except Exception:
+            return None
+
+    def __getitem__(self, idx: int):
+        label, set_id, item_indices = self.entries[idx]
+        outfit = self.outfit_index.get(set_id, {})
+
+        node_features = []
+        for idx_str in item_indices[: self.max_items]:
+            item_id = outfit.get(idx_str)
+            if item_id is None:
+                continue
+            feat = self._load_item(item_id)
+            if feat is not None:
+                node_features.append(feat)
+
+        if len(node_features) < 2:
+            return None
+
+        x = torch.tensor(np.stack(node_features), dtype=torch.float32)
+        adj = build_adj(len(node_features))
+        y = torch.tensor(float(label), dtype=torch.float32)
+        return x, adj, y
+
+
+def collate_skip_none(batch):
+    """DataLoader collate that drops None samples (items not found on disk)."""
+    return [b for b in batch if b is not None]
