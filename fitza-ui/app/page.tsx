@@ -182,9 +182,9 @@ export default function Page() {
 
   const [entered, setEntered] = useState(false)
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
-  // const [showExtensionModal, setShowExtensionModal] = useState(false)
-  // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
-  const [showComingSoon, setShowComingSoon] = useState(false)
+  const [showExtensionModal, setShowExtensionModal] = useState(false)
+  const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
+  const [showConsentModal, setShowConsentModal] = useState(false)
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -601,7 +601,6 @@ export default function Page() {
   if (!entered) {
     return (
       <div className="relative h-screen w-screen overflow-hidden text-white">
-        {/* Extension modal — Coming Soon
         {showExtensionModal && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
@@ -706,7 +705,6 @@ export default function Page() {
             </div>
           </div>
         )}
-        */}
         <video autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover">
           <source src="/fashion.mp4" type="video/mp4" />
         </video>
@@ -754,25 +752,17 @@ export default function Page() {
 
               <div className="relative flex flex-wrap gap-3">
                 <button
-                  onClick={() => setEntered(true)}
+                  onClick={() => setShowConsentModal(true)}
                   className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
                 >
                   Try Fitza
                 </button>
                 <button
-                  onClick={() => {
-                    setShowComingSoon(true)
-                    setTimeout(() => setShowComingSoon(false), 3000)
-                  }}
+                  onClick={() => setShowExtensionModal(true)}
                   className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
                 >
                   Shopping with Fitza
                 </button>
-                {showComingSoon && (
-                  <div className="absolute -bottom-12 left-0 rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold text-sky-200 backdrop-blur-sm ring-1 ring-white/15">
-                    Coming Soon. Stay tuned!
-                  </div>
-                )}
               </div>
             </div>
           </div>
@@ -861,6 +851,40 @@ export default function Page() {
             </div>
           </div>
         </div>
+
+        {showConsentModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
+            <div className="relative flex w-full max-w-md flex-col rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl">
+              <div className="mb-2 flex items-center gap-3">
+                <Camera className="shrink-0 text-sky-300" size={24} />
+                <h2 className="text-xl font-bold">Webcam Access Request</h2>
+              </div>
+
+              <p className="mb-4 text-sm leading-6 text-white/70">
+                To score your outfit, Fitza will access your camera and capture frames for real-time analysis. This means your image will be briefly processed on our servers.
+              </p>
+
+              <p className="mb-6 rounded-lg border border-sky-400/20 bg-sky-400/10 px-4 py-3 text-sm leading-6 text-sky-200">
+                <span className="font-semibold">No data is retained.</span> All captured frames are permanently deleted from our servers immediately after scoring is complete. We do not store, share, or use your image for any other purpose.
+              </p>
+
+              <div className="flex gap-3">
+                <button
+                  onClick={() => { setShowConsentModal(false); setEntered(true) }}
+                  className="flex-1 cursor-pointer rounded-full bg-white py-3 font-semibold text-black transition hover:bg-sky-100"
+                >
+                  Accept
+                </button>
+                <button
+                  onClick={() => setShowConsentModal(false)}
+                  className="flex-1 cursor-pointer rounded-full border border-white/25 py-3 font-semibold text-white transition hover:bg-white/10"
+                >
+                  Decline
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     )
   }
