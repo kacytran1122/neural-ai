@@ -10,6 +10,13 @@ from PIL import Image
 from torchvision.models.detection import FasterRCNN_ResNet50_FPN_Weights, fasterrcnn_resnet50_fpn
 from torchvision.transforms import functional as F
 
+sys.path.insert(0, str(Path(__file__).parent))
+try:
+    from polyvore_dataset import ItemCompatibilityGNN, item_node_features, build_adj
+    _GNN_AVAILABLE = True
+except Exception:
+    _GNN_AVAILABLE = False
+
 
 PERSON_LABEL = 1
 YOLO_PERSON_CLASS_ID = 0
@@ -50,85 +57,25 @@ def load_yolo_model():
         return None
 
 
-class GraphConv(nn.Module):
-    def __init__(self, in_dim, out_dim):
-        super().__init__()
-        self.linear = nn.Linear(in_dim, out_dim)
+def gnn_compatibility_score(crops, labels):
+    """Score outfit compatibility using the trained GNN with real CLIP features.
 
-    def forward(self, x, adjacency):
-        return self.linear(adjacency @ x)
-
-
-class ItemCompatibilityGNN(nn.Module):
-    def __init__(self, in_dim=525, hidden_dim=256, dropout=0.2):
-        super().__init__()
-        self.gcn1 = GraphConv(in_dim, hidden_dim)
-        self.gcn2 = GraphConv(hidden_dim, hidden_dim)
-        self.dropout = nn.Dropout(dropout)
-        self.graph_head = nn.Sequential(nn.Linear(hidden_dim, 128), nn.ReLU(), nn.Dropout(dropout), nn.Linear(128, 1))
-        self.edge_head = nn.Sequential(nn.Linear(hidden_dim * 2, 128), nn.ReLU(), nn.Dropout(dropout), nn.Linear(128, 1))
-
-    def forward(self, x, adjacency):
-        hidden = torch.relu(self.gcn1(x, adjacency))
-        hidden = self.dropout(hidden)
-        hidden = torch.relu(self.gcn2(hidden, adjacency))
-        graph_score = torch.sigmoid(self.graph_head(hidden.mean(dim=0))).squeeze()
-        return graph_score
-
-
-def one_hot_category(label):
-    vector = np.zeros(len(CATEGORY_TO_ID), dtype=np.float32)
-    index = CATEGORY_TO_ID.get(label, CATEGORY_TO_ID["accessory"])
-    vector[index] = 1.0
-    return vector
-
-
-def pseudo_visual_embedding(rgb):
-    hsv = rgb_to_hsv(rgb)
-    base = np.array(
-        [
-            rgb[0] / 255.0,
-            rgb[1] / 255.0,
-            rgb[2] / 255.0,
-            hsv[0] / 360.0,
-            hsv[1],
-            hsv[2],
-            float(np.mean(rgb)) / 255.0,
-            float(np.std(rgb)) / 128.0,
-        ],
-        dtype=np.float32,
-    )
-    tiled = np.tile(base, 64)
-    return tiled[:512].astype(np.float32)
-
-
-def gnn_compatibility_score(colors, labels):
-    if not GNN_MODEL_PATH.exists() or len(colors) < 2:
+    Falls back to None (heuristic path) if the model file is missing,
+    polyvore_dataset is unavailable, or CLIP is not installed.
+    """
+    if not _GNN_AVAILABLE or not GNN_MODEL_PATH.exists() or len(crops) < 2:
         return None
-
-    model = ItemCompatibilityGNN()
-    model.load_state_dict(torch.load(GNN_MODEL_PATH, map_location="cpu"))
-    model.eval()
-
-    node_features = []
-    for color, label in zip(colors, labels):
-        hsv = rgb_to_hsv(color)
-        color_features = np.array(
-            [hsv[0], hsv[1] * 255.0, hsv[2] * 255.0, 0.0, 0.0, 0.0],
-            dtype=np.float32,
-        )
-        feature = np.concatenate([pseudo_visual_embedding(color), color_features, one_hot_category(label)])
-        node_features.append(feature)
-
-    x = torch.tensor(np.stack(node_features), dtype=torch.float32)
-    count = x.shape[0]
-    adjacency = torch.ones((count, count), dtype=torch.float32)
-    degree = adjacency.sum(dim=1)
-    degree_inv_sqrt = torch.diag(torch.pow(degree, -0.5))
-    adjacency = degree_inv_sqrt @ adjacency @ degree_inv_sqrt
-
-    with torch.no_grad():
-        return float(model(x, adjacency).item())
+    try:
+        model = ItemCompatibilityGNN()
+        model.load_state_dict(torch.load(GNN_MODEL_PATH, map_location="cpu", weights_only=True))
+        model.eval()
+        node_features = [item_node_features(crop, label) for crop, label in zip(crops, labels)]
+        x = torch.tensor(np.stack(node_features), dtype=torch.float32)
+        adj = build_adj(len(node_features))
+        with torch.no_grad():
+            return float(torch.sigmoid(model(x, adj)).item())
+    except Exception:
+        return None
 
 
 @torch.no_grad()
@@ -215,33 +162,61 @@ def hue_distance(a, b):
     return min(diff, 360 - diff)
 
 
+def _rgb_to_lab(rgb):
+    """Convert uint8 RGB → CIELab for perceptually-uniform colour distance."""
+    r, g, b = [float(v) / 255.0 for v in rgb]
+    def linearize(c):
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = linearize(r), linearize(g), linearize(b)
+    x = r * 0.4124 + g * 0.3576 + b * 0.1805
+    y = r * 0.2126 + g * 0.7152 + b * 0.0722
+    z = r * 0.0193 + g * 0.1192 + b * 0.9505
+    x, y, z = x / 0.95047, y / 1.0, z / 1.08883
+    def f(t):
+        return t ** (1.0 / 3.0) if t > 0.008856 else 7.787 * t + 16.0 / 116.0
+    fx, fy, fz = f(x), f(y), f(z)
+    return np.array([116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)], dtype=np.float32)
+
+
+def _is_neutral(hsv):
+    _, s, v = hsv
+    return s < 0.18 or v < 0.10
+
+
+def _hue_harmony_score(d: float) -> float:
+    if d < 30:   return 0.95   # analogous
+    if d < 50:   return 0.82   # analogous-wide
+    if d < 80:   return 0.55   # near-neutral (awkward)
+    if d < 100:  return 0.72   # triadic / square
+    if d < 130:  return 0.45   # discordant
+    if d < 155:  return 0.78   # split-complementary
+    return 0.90                # complementary
+
+
 def harmony_score(colors):
-    hsv = [rgb_to_hsv(color) for color in colors]
-    pair_scores = []
-
-    for i in range(len(hsv)):
-        for j in range(i + 1, len(hsv)):
-            distance = hue_distance(hsv[i][0], hsv[j][0])
-            saturation_balance = 1.0 - min(1.0, abs(float(hsv[i][1]) - float(hsv[j][1])))
-            value_balance = 1.0 - min(1.0, abs(float(hsv[i][2]) - float(hsv[j][2])))
-
-            if distance < 35:
-                hue_score = 0.96
-            elif 165 <= distance <= 195:
-                hue_score = 0.9
-            elif 95 <= distance <= 145:
-                hue_score = 0.78
-            elif distance < 70:
-                hue_score = 0.68
-            else:
-                hue_score = 0.48
-
-            pair_scores.append((hue_score * 0.65) + (saturation_balance * 0.2) + (value_balance * 0.15))
-
-    return float(np.mean(pair_scores)) if pair_scores else 0.0
+    if len(colors) < 2:
+        return 0.0
+    hsv_list = [rgb_to_hsv(c) for c in colors]
+    lab_list = [_rgb_to_lab(c) for c in colors]
+    scores = []
+    for i in range(len(hsv_list)):
+        for j in range(i + 1, len(hsv_list)):
+            if _is_neutral(hsv_list[i]) or _is_neutral(hsv_list[j]):
+                scores.append(0.90)
+                continue
+            d_hue = hue_distance(hsv_list[i][0], hsv_list[j][0])
+            hue_s = _hue_harmony_score(d_hue)
+            lab_dist = float(np.linalg.norm(lab_list[i] - lab_list[j]))
+            lab_h = 1.0 - min(1.0, lab_dist / 80.0)
+            if d_hue >= 130:
+                lab_h = max(lab_h, 0.55)
+            sat_bal = 1.0 - min(1.0, abs(float(hsv_list[i][1]) - float(hsv_list[j][1])) * 1.4)
+            val_bal = 1.0 - min(1.0, abs(float(hsv_list[i][2]) - float(hsv_list[j][2])) * 1.2)
+            scores.append(hue_s * 0.60 + lab_h * 0.20 + sat_bal * 0.12 + val_bal * 0.08)
+    return float(np.mean(scores)) if scores else 0.0
 
 
-def compatibility_score(colors, labels):
+def compatibility_score(colors, labels, crops=None):
     hsv = [rgb_to_hsv(color) for color in colors]
     values = np.array([color[2] for color in hsv], dtype=np.float32)
     saturations = np.array([color[1] for color in hsv], dtype=np.float32)
@@ -253,7 +228,7 @@ def compatibility_score(colors, labels):
     palette_intent = 0.9 if hue_spread < 55 or 145 <= hue_spread <= 205 else 0.68
 
     heuristic = float((contrast * 0.3) + (saturation_control * 0.32) + (palette_intent * 0.38))
-    gnn_score = gnn_compatibility_score(colors, labels)
+    gnn_score = gnn_compatibility_score(crops, labels) if crops else None
     if gnn_score is None:
         return heuristic
     return float((gnn_score * 0.45) + (heuristic * 0.55))
@@ -273,13 +248,17 @@ def item_regions(person_crop, person_box):
 
     detections = []
     colors = []
+    crops = []
     for label, bounds, color in regions:
         left = int(width * bounds[0])
         top = int(height * bounds[1])
         right = int(width * bounds[2])
         bottom = int(height * bounds[3])
         crop = person_crop.crop((left, top, right, bottom))
-        colors.append(dominant_color(crop))
+        crops.append(crop)
+        dominant = dominant_color(crop)
+        colors.append(dominant)
+        r, g, b = int(dominant[0]), int(dominant[1]), int(dominant[2])
         detections.append(
             {
                 "label": label,
@@ -289,10 +268,11 @@ def item_regions(person_crop, person_box):
                 "w": right - left,
                 "h": bottom - top,
                 "color": color,
+                "clothingColor": f"#{r:02x}{g:02x}{b:02x}",
             }
         )
 
-    return detections, colors
+    return detections, colors, crops
 
 
 def person_detection(box, confidence, color="#38bdf8"):
@@ -414,12 +394,12 @@ def analyze(image_path):
         }
 
     person_crop = image.crop((int(x1), int(y1), int(x2), int(y2)))
-    clothing_detections, colors = item_regions(person_crop, (x1, y1, x2, y2))
+    clothing_detections, colors, crops = item_regions(person_crop, (x1, y1, x2, y2))
     labels = [item["label"] for item in clothing_detections]
 
     # Calculate outfit scores in priority order
     harmony = harmony_score(colors)  # Color harmony score (weight: 0.4)
-    compatibility = compatibility_score(colors, labels)  # Item compatibility score (weight: 0.45)
+    compatibility = compatibility_score(colors, labels, crops)  # Item compatibility score (weight: 0.45)
     
     overall = int(round((((harmony * 0.4) + (compatibility * 0.45)) / 0.85) * 100))
     harmony_pct = int(round(harmony * 100))

@@ -35,6 +35,43 @@ from torch.utils.data import Dataset
 POLYVORE_ROOT = Path(os.getenv("POLYVORE_ROOT", Path(__file__).parent / "polyvore_outfits"))
 MODEL_PATH = Path(__file__).parent.parent / "item_compatibility_gnn.pth"
 
+# ── Disk-backed CLIP feature cache ────────────────────────────────────────────
+# CLIP is expensive (~0.1–1 s per image on CPU, ~0.01 s on GPU). Without
+# caching, a 20-epoch run over Polyvore requires 1.4 M forward passes; with
+# caching, it requires only ~70 k (the first epoch) and 0 thereafter.
+
+FEATURE_CACHE_PATH = POLYVORE_ROOT / "clip_feature_cache.pt"
+_FEATURE_CACHE: Dict[str, Optional[np.ndarray]] = {}
+_CACHE_DIRTY = False   # track whether new entries were added
+
+
+def load_feature_cache() -> None:
+    """Load persisted features from disk into the module-level cache."""
+    global _CACHE_DIRTY
+    if _FEATURE_CACHE or not FEATURE_CACHE_PATH.exists():
+        return
+    try:
+        data = torch.load(FEATURE_CACHE_PATH, weights_only=False, map_location="cpu")
+        _FEATURE_CACHE.update(data)
+        print(f"[cache] Loaded {len(_FEATURE_CACHE):,} CLIP features from {FEATURE_CACHE_PATH}")
+    except Exception as exc:
+        print(f"[cache] Could not load feature cache: {exc}")
+    _CACHE_DIRTY = False
+
+
+def save_feature_cache() -> None:
+    """Flush newly computed features to disk."""
+    global _CACHE_DIRTY
+    if not _CACHE_DIRTY:
+        return
+    try:
+        FEATURE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(dict(_FEATURE_CACHE), FEATURE_CACHE_PATH)
+        print(f"[cache] Saved {len(_FEATURE_CACHE):,} CLIP features to {FEATURE_CACHE_PATH}")
+        _CACHE_DIRTY = False
+    except Exception as exc:
+        print(f"[cache] Could not save feature cache: {exc}")
+
 # ── Category taxonomy (matches itemcompatibility.py) ──────────────────────────
 
 CATEGORY_TO_ID: Dict[str, int] = {
@@ -142,9 +179,10 @@ class _GCNLayer(nn.Module):
     def __init__(self, in_dim: int, out_dim: int):
         super().__init__()
         self.linear = nn.Linear(in_dim, out_dim)
+        self.norm = nn.LayerNorm(out_dim)
 
     def forward(self, x: torch.Tensor, adj: torch.Tensor) -> torch.Tensor:
-        return torch.relu(self.linear(adj @ x))
+        return torch.relu(self.norm(self.linear(adj @ x)))
 
 
 class ItemCompatibilityGNN(nn.Module):
@@ -153,21 +191,35 @@ class ItemCompatibilityGNN(nn.Module):
 
     def __init__(self):
         super().__init__()
-        self.gcn1 = _GCNLayer(self.INPUT_DIM, self.HIDDEN_DIM)
+        # Project the mixed-scale 525-dim feature vector into a clean embedding
+        # space before any message passing, so GCN layers get normalised input.
+        self.input_proj = nn.Sequential(
+            nn.Linear(self.INPUT_DIM, self.HIDDEN_DIM),
+            nn.LayerNorm(self.HIDDEN_DIM),
+            nn.ReLU(),
+        )
+        self.gcn1 = _GCNLayer(self.HIDDEN_DIM, self.HIDDEN_DIM)
         self.gcn2 = _GCNLayer(self.HIDDEN_DIM, self.HIDDEN_DIM)
-        self.dropout = nn.Dropout(0.2)
+        self.gcn3 = _GCNLayer(self.HIDDEN_DIM, self.HIDDEN_DIM)
+        self.dropout = nn.Dropout(0.1)
+        self.attn = nn.Linear(self.HIDDEN_DIM, 1)
+        # No Sigmoid here — use BCEWithLogitsLoss during training for numerical
+        # stability. Apply torch.sigmoid() explicitly at inference time.
         self.graph_head = nn.Sequential(
             nn.Linear(self.HIDDEN_DIM, 128),
             nn.ReLU(),
+            nn.Dropout(0.15),
             nn.Linear(128, 1),
-            nn.Sigmoid(),
         )
 
     def forward(self, x: torch.Tensor, adj: torch.Tensor) -> torch.Tensor:
-        h = self.dropout(self.gcn1(x, adj))
-        h = self.dropout(self.gcn2(h, adj))
-        graph_emb = h.mean(dim=0)
-        return self.graph_head(graph_emb).squeeze(-1)
+        h = self.input_proj(x)
+        h = self.dropout(self.gcn1(h, adj))
+        h = self.dropout(self.gcn2(h, adj) + h)   # residual
+        h = self.dropout(self.gcn3(h, adj) + h)   # residual
+        attn_weights = torch.softmax(self.attn(h), dim=0)  # [N, 1]
+        graph_emb = (attn_weights * h).sum(dim=0)           # [HIDDEN_DIM]
+        return self.graph_head(graph_emb).squeeze(-1)        # raw logit
 
 
 def build_adj(n: int) -> torch.Tensor:
@@ -240,8 +292,14 @@ class PolyvoreCompatibilityDataset(Dataset):
         return len(self.entries)
 
     def _load_item(self, item_id: str) -> Optional[np.ndarray]:
+        global _CACHE_DIRTY
+        if item_id in _FEATURE_CACHE:
+            return _FEATURE_CACHE[item_id]
+
         img_path = self.images_dir / f"{item_id}.jpg"
         if not img_path.exists():
+            _FEATURE_CACHE[item_id] = None
+            _CACHE_DIRTY = True
             return None
         meta = self.metadata.get(item_id, {})
         category = meta.get("semantic_category", "accessory")
@@ -249,8 +307,13 @@ class PolyvoreCompatibilityDataset(Dataset):
             category = ID_TO_CATEGORY.get(int(category) % NUM_CATEGORIES, "accessory")
         try:
             image = Image.open(img_path).convert("RGB")
-            return item_node_features(image, category)
+            feat = item_node_features(image, category)
+            _FEATURE_CACHE[item_id] = feat
+            _CACHE_DIRTY = True
+            return feat
         except Exception:
+            _FEATURE_CACHE[item_id] = None
+            _CACHE_DIRTY = True
             return None
 
     def __getitem__(self, idx: int):

@@ -47,7 +47,8 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader
+import torch.nn.functional as F
+from torch.utils.data import DataLoader, Dataset
 
 # Allow running from both ml/ and the project root.
 sys.path.insert(0, str(Path(__file__).parent))
@@ -57,7 +58,43 @@ from polyvore_dataset import (
     ItemCompatibilityGNN,
     PolyvoreCompatibilityDataset,
     collate_skip_none,
+    build_adj,
+    load_feature_cache,
+    save_feature_cache,
 )
+
+
+def smooth_bce(logit: torch.Tensor, label: torch.Tensor, smoothing: float = 0.1) -> torch.Tensor:
+    """BCEWithLogitsLoss with label smoothing to prevent overconfident predictions."""
+    soft = label * (1.0 - smoothing) + (1.0 - label) * smoothing
+    return F.binary_cross_entropy_with_logits(logit, soft)
+
+
+class SyntheticCompatibilityDataset(Dataset):
+    """Random outfit data for pipeline validation when Polyvore is unavailable.
+
+    Features are unit-normalised random vectors matching the 525-dim input the
+    real model expects.  Labels alternate 0/1 for a balanced dataset.
+
+    WARNING: a model trained on this data will not generalise — use only to
+    confirm the training loop and inference path are working end-to-end.
+    """
+    def __init__(self, n: int, seed: int = 0):
+        self.n = n
+        self.rng = np.random.default_rng(seed)
+
+    def __len__(self):
+        return self.n
+
+    def __getitem__(self, idx):
+        n_items = int(self.rng.integers(2, 7))
+        feats = self.rng.standard_normal((n_items, ItemCompatibilityGNN.INPUT_DIM)).astype(np.float32)
+        norms = np.linalg.norm(feats[:, :512], axis=1, keepdims=True)
+        feats[:, :512] /= norms + 1e-8
+        x = torch.tensor(feats, dtype=torch.float32)
+        adj = build_adj(n_items)
+        y = torch.tensor(float(idx % 2), dtype=torch.float32)
+        return x, adj, y
 
 
 # ── AUC evaluation ─────────────────────────────────────────────────────────────
@@ -72,8 +109,8 @@ def evaluate(model: nn.Module, dataset: PolyvoreCompatibilityDataset, device: st
     with torch.no_grad():
         for batch in loader:
             for x, adj, y in batch:
-                pred = model(x.to(device), adj.to(device)).item()
-                scores.append(pred)
+                logit = model(x.to(device), adj.to(device))
+                scores.append(torch.sigmoid(logit).item())
                 labels.append(y.item())
 
     scores = np.array(scores, dtype=np.float64)
@@ -92,28 +129,43 @@ def evaluate(model: nn.Module, dataset: PolyvoreCompatibilityDataset, device: st
 # ── Training loop ──────────────────────────────────────────────────────────────
 
 def train(args: argparse.Namespace) -> None:
-    # ── Validate dataset root ──────────────────────────────────────────────────
-    if not POLYVORE_ROOT.exists():
-        print(f"[ERROR] Polyvore dataset not found at {POLYVORE_ROOT}")
-        print("  Set the POLYVORE_ROOT environment variable or place the dataset at ml/polyvore_outfits/")
-        print("  See polyvore_dataset.py for the expected directory layout.")
-        sys.exit(1)
-
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Device : {device}")
-    print(f"Dataset: {POLYVORE_ROOT}")
+
+    # ── Feature cache ──────────────────────────────────────────────────────────
+    # Load any previously computed CLIP embeddings so they are not re-computed.
+    load_feature_cache()
 
     # ── Datasets ───────────────────────────────────────────────────────────────
-    print("\nLoading datasets …")
-    train_ds = PolyvoreCompatibilityDataset(split="train")
-    valid_ds = PolyvoreCompatibilityDataset(split="valid")
-    test_ds  = PolyvoreCompatibilityDataset(split="test")
+    if args.synthetic:
+        n = args.synthetic
+        print(f"\n[WARNING] Using synthetic random data ({n:,} train / {n//5:,} val / {n//5:,} test).")
+        print("  This validates the pipeline only — model will not generalise.")
+        print("  Download Polyvore from https://github.com/mvasil/fashion-compatibility for real training.\n")
+        train_ds = SyntheticCompatibilityDataset(n=n, seed=0)
+        valid_ds = SyntheticCompatibilityDataset(n=max(n // 5, 50), seed=1)
+        test_ds  = SyntheticCompatibilityDataset(n=max(n // 5, 50), seed=2)
+    else:
+        # ── Validate dataset root ──────────────────────────────────────────────
+        if not POLYVORE_ROOT.exists():
+            print(f"[ERROR] Polyvore dataset not found at {POLYVORE_ROOT}")
+            print("  Options:")
+            print("    1. Download from https://github.com/mvasil/fashion-compatibility")
+            print("       and place at ml/polyvore_outfits/ (or set POLYVORE_ROOT env var)")
+            print("    2. Run with --synthetic 5000 to validate the pipeline without the dataset")
+            sys.exit(1)
+        print(f"Dataset: {POLYVORE_ROOT}")
+        print("\nLoading datasets …")
+        train_ds = PolyvoreCompatibilityDataset(split="train")
+        valid_ds = PolyvoreCompatibilityDataset(split="valid")
+        test_ds  = PolyvoreCompatibilityDataset(split="test")
+
     print(f"  train={len(train_ds):,}  valid={len(valid_ds):,}  test={len(test_ds):,}")
 
     # ── Model ──────────────────────────────────────────────────────────────────
     model = ItemCompatibilityGNN().to(device)
     if MODEL_PATH.exists() and not args.reset:
-        model.load_state_dict(torch.load(MODEL_PATH, map_location=device))
+        model.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
         print(f"Loaded existing weights from {MODEL_PATH}")
     else:
         print("Starting from random weights.")
@@ -126,10 +178,19 @@ def train(args: argparse.Namespace) -> None:
         return
 
     # ── Optimiser / scheduler ──────────────────────────────────────────────────
-    optimiser  = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
-    scheduler  = torch.optim.lr_scheduler.StepLR(optimiser, step_size=5, gamma=0.5)
-    criterion  = nn.BCELoss()
-    best_auc   = 0.0
+    optimiser = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
+    warmup_epochs = min(3, max(1, args.epochs // 7))
+    cosine_epochs = max(1, args.epochs - warmup_epochs)
+    warmup_sched = torch.optim.lr_scheduler.LinearLR(
+        optimiser, start_factor=0.1, end_factor=1.0, total_iters=warmup_epochs)
+    cosine_sched = torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimiser, T_max=cosine_epochs, eta_min=1e-5)
+    scheduler = torch.optim.lr_scheduler.SequentialLR(
+        optimiser, schedulers=[warmup_sched, cosine_sched], milestones=[warmup_epochs])
+    # smooth_bce adds label smoothing (0.1) on top of BCEWithLogitsLoss.
+    # Smoothing pushes targets away from hard 0/1, improving generalisation.
+    criterion = smooth_bce
+    best_auc  = 0.0
 
     print(f"\nTraining for {args.epochs} epoch(s), lr={args.lr}, batch={args.batch_size}")
     print("─" * 60)
@@ -148,20 +209,29 @@ def train(args: argparse.Namespace) -> None:
         t0 = time.time()
 
         for batch in loader:
+            if not batch:
+                continue
+            optimiser.zero_grad()
+            batch_loss = 0.0
             for x, adj, y in batch:
                 x, adj, y = x.to(device), adj.to(device), y.to(device)
                 pred = model(x, adj)
-                loss = criterion(pred, y)
-                optimiser.zero_grad()
+                loss = criterion(pred, y) / len(batch)
                 loss.backward()
-                nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-                optimiser.step()
-                total_loss += loss.item()
-                n_samples  += 1
+                batch_loss += loss.item() * len(batch)
+            nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            optimiser.step()
+            total_loss += batch_loss
+            n_samples  += len(batch)
 
         scheduler.step()
         avg_loss = total_loss / max(n_samples, 1)
         elapsed  = time.time() - t0
+
+        # After the first epoch all CLIP passes are done — flush to disk so
+        # subsequent epochs (and future runs) read from cache instead.
+        if epoch == 1 and not args.synthetic:
+            save_feature_cache()
 
         val = evaluate(model, valid_ds, device)
         print(
@@ -175,9 +245,13 @@ def train(args: argparse.Namespace) -> None:
             torch.save(model.state_dict(), MODEL_PATH)
             print(f"  → New best (AUC={best_auc:.4f}) saved to {MODEL_PATH}")
 
+    # Persist any cache entries added during the final evaluation pass.
+    if not args.synthetic:
+        save_feature_cache()
+
     # ── Final test-set evaluation ──────────────────────────────────────────────
     print("\n── Test-set evaluation ──────────────────────────────────────────────")
-    model.load_state_dict(torch.load(MODEL_PATH, map_location=device))
+    model.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
     test = evaluate(model, test_ds, device)
     print(f"AUC  : {test['auc']:.4f}")
     print(f"Pairs: {test['n_pos']:,} pos / {test['n_neg']:,} neg")
@@ -187,11 +261,13 @@ def train(args: argparse.Namespace) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train GNN on Polyvore Outfits")
-    parser.add_argument("--epochs",     type=int,   default=20)
+    parser.add_argument("--epochs",     type=int,   default=50)
     parser.add_argument("--lr",         type=float, default=0.001)
     parser.add_argument("--batch-size", type=int,   default=32)
     parser.add_argument("--eval-only",  action="store_true",
                         help="Skip training; run test-set AUC only")
     parser.add_argument("--reset",      action="store_true",
                         help="Ignore existing weights and train from scratch")
+    parser.add_argument("--synthetic",  type=int,   default=0, metavar="N",
+                        help="Train on N synthetic random outfits (pipeline validation only)")
     train(parser.parse_args())

@@ -11,6 +11,22 @@ type Detection = {
   w: number
   h: number
   color: string
+  clothingColor?: string
+}
+
+type WeatherData = {
+  temp: number | null
+  description: string
+  rainPercent: number | null
+  icon: string
+  city: string
+  configured: boolean
+}
+
+type LocationData = {
+  city: string
+  country: string
+  lang: string
 }
 
 type OutfitScore = {
@@ -184,6 +200,10 @@ export default function Page() {
   const [apiStatus, setApiStatus] = useState<"connecting" | "ready" | "error">("connecting")
   const [cameraMode, setCameraMode] = useState<CameraMode>("environment")
   const [isPhone, setIsPhone] = useState<boolean | null>(null)
+
+  const [weather, setWeather] = useState<WeatherData | null>(null)
+  const [location, setLocation] = useState<LocationData | null>(null)
+  const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(null)
 
   const [entered, setEntered] = useState(false)
   const [cameraFailed, setCameraFailed] = useState(false)
@@ -411,11 +431,29 @@ export default function Page() {
         box.label === "person"
           ? `${scoreOverallRef.current > 0 ? "Scoring outfit" : "Person detected"} ${Math.round(box.confidence * 100)}%`
           : box.label
+
+      const hasColorSwatch = (box.label === "top" || box.label === "bottom") && !!box.clothingColor
+      const swatchW = hasColorSwatch ? 18 : 0
+      const bgW = Math.max(178, label.length * 8 + 24 + swatchW + (hasColorSwatch ? 8 : 0))
+      const labelTop = Math.max(0, y - 32)
+
       ctx.fillStyle = "rgba(0, 0, 0, 0.76)"
-      ctx.fillRect(x, Math.max(0, y - 32), Math.max(178, label.length * 8 + 24), 32)
+      ctx.fillRect(x, labelTop, bgW, 32)
+
+      if (hasColorSwatch) {
+        const swatchSize = 14
+        const swatchX = x + 10
+        const swatchY = labelTop + (32 - swatchSize) / 2
+        ctx.fillStyle = box.clothingColor!
+        ctx.fillRect(swatchX, swatchY, swatchSize, swatchSize)
+        ctx.strokeStyle = "rgba(255,255,255,0.45)"
+        ctx.lineWidth = 1
+        ctx.strokeRect(swatchX, swatchY, swatchSize, swatchSize)
+      }
+
       ctx.fillStyle = "#e0f2fe"
       ctx.font = "600 14px Arial"
-      ctx.fillText(label, x + 12, Math.max(20, y - 11))
+      ctx.fillText(label, x + 12 + swatchW, Math.max(20, y - 11))
     })
 
     renderBoxes.current = smoothBoxes
@@ -585,6 +623,33 @@ export default function Page() {
     loop()
     return () => cancelAnimationFrame(id)
   }, [drawDetections])
+
+  // Fetch geolocation then weather once when the user enters the camera view.
+  useEffect(() => {
+    if (!entered) return
+    if (!navigator.geolocation) return
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude
+        const lon = pos.coords.longitude
+        setUserCoords({ lat, lon })
+
+        // Weather and location run in parallel — neither blocks the other.
+        fetch(`${API_BASE}/api/weather?lat=${lat}&lon=${lon}`, { cache: "no-store" })
+          .then((r) => r.json())
+          .then((data) => setWeather(data))
+          .catch(() => {})
+
+        fetch(`${API_BASE}/api/location?lat=${lat}&lon=${lon}`, { cache: "no-store" })
+          .then((r) => r.json())
+          .then((data: LocationData) => setLocation(data))
+          .catch(() => {})
+      },
+      () => {},
+      { timeout: 8000 },
+    )
+  }, [entered])
 
   const syncActiveTab = useCallback(() => {
     const scroller = landingScrollerRef.current
@@ -1057,6 +1122,12 @@ export default function Page() {
           </div>
         )}
       </section>
+
+      {/* ── Corner widgets (desktop only) ─────────────────────────────── */}
+      <div className="absolute right-4 top-4 hidden flex-col gap-2 md:flex md:right-6 md:top-6">
+        <MapBox coords={userCoords} location={location} />
+        <WeatherBox weather={weather} />
+      </div>
     </main>
   )
 }
@@ -1071,6 +1142,95 @@ function ScoreMeter({ label, value }: { label: string; value: number }) {
       <div className="h-2 overflow-hidden rounded-full bg-white/15">
         <div className="h-full rounded-full bg-sky-400 transition-all" style={{ width: `${value || 0}%` }} />
       </div>
+    </div>
+  )
+}
+
+function WeatherBox({ weather }: { weather: WeatherData | null }) {
+  return (
+    <div className="w-36 rounded-lg border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
+      <p className="mb-1 text-[10px] uppercase tracking-wide text-sky-300">Weather</p>
+      {weather ? (
+        <>
+          <div className="flex items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`https://openweathermap.org/img/wn/${weather.icon}.png`}
+              alt={weather.description}
+              width={28}
+              height={28}
+              className="shrink-0"
+            />
+            <span className="text-lg font-bold leading-none">
+              {weather.temp !== null ? `${weather.temp}°` : "--"}
+            </span>
+          </div>
+          <p className="mt-1 truncate text-[11px] capitalize text-white/65">{weather.description || "—"}</p>
+          <p className="mt-0.5 text-[11px] text-sky-200">
+            🌧 {weather.rainPercent !== null ? `${weather.rainPercent}% rain` : "—"}
+          </p>
+        </>
+      ) : (
+        <p className="text-xs text-white/40">Locating…</p>
+      )}
+    </div>
+  )
+}
+
+function MapBox({
+  coords,
+  location,
+}: {
+  coords: { lat: number; lon: number } | null
+  location: LocationData | null
+}) {
+  const googleKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+
+  return (
+    <div className="w-36 overflow-hidden rounded-lg border border-white/15 bg-black/60 backdrop-blur">
+      <p className="px-3 py-1.5 text-[10px] uppercase tracking-wide text-sky-300">Location</p>
+      {coords ? (
+        <>
+          {googleKey ? (
+            <iframe
+              title="map"
+              width="144"
+              height="90"
+              style={{ border: 0, display: "block" }}
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+              src={`https://www.google.com/maps/embed/v1/place?key=${googleKey}&q=${coords.lat},${coords.lon}&zoom=13`}
+            />
+          ) : (
+            <iframe
+              title="map"
+              width="144"
+              height="90"
+              style={{ border: 0, display: "block" }}
+              loading="lazy"
+              src={`https://www.openstreetmap.org/export/embed.html?bbox=${coords.lon - 0.015},${coords.lat - 0.01},${coords.lon + 0.015},${coords.lat + 0.01}&layer=mapnik&marker=${coords.lat},${coords.lon}`}
+            />
+          )}
+          <div className="px-2.5 py-2">
+            {location ? (
+              <>
+                <p className="truncate text-[12px] font-semibold leading-tight text-white">
+                  {location.city}
+                </p>
+                <p className="truncate text-[10px] leading-tight text-white/50">
+                  {location.country}
+                </p>
+              </>
+            ) : (
+              <p className="text-[10px] text-white/30">Locating…</p>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="flex h-[116px] items-center justify-center text-xs text-white/40">
+          No location
+        </div>
+      )}
     </div>
   )
 }

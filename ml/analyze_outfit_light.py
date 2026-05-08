@@ -84,6 +84,32 @@ def rgb_to_hsv(rgb):
     return np.array([hue, saturation, value], dtype=np.float32)
 
 
+def _rgb_to_lab(rgb):
+    """Convert uint8 RGB → CIELab for perceptually-uniform color distance."""
+    r, g, b = [float(v) / 255.0 for v in rgb]
+
+    def linearize(c):
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = linearize(r), linearize(g), linearize(b)
+    x = r * 0.4124 + g * 0.3576 + b * 0.1805
+    y = r * 0.2126 + g * 0.7152 + b * 0.0722
+    z = r * 0.0193 + g * 0.1192 + b * 0.9505
+    x, y, z = x / 0.95047, y / 1.0, z / 1.08883
+
+    def f(t):
+        return t ** (1.0 / 3.0) if t > 0.008856 else 7.787 * t + 16.0 / 116.0
+
+    fx, fy, fz = f(x), f(y), f(z)
+    return np.array([116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)], dtype=np.float32)
+
+
+def _is_neutral(hsv):
+    """True if the color is achromatic — grey, white, black, beige, navy."""
+    _, s, v = hsv
+    return s < 0.18 or v < 0.10
+
+
 def hue_distance(a, b):
     diff = abs(float(a) - float(b))
     return min(diff, 360 - diff)
@@ -293,32 +319,82 @@ def estimate_person_box(image):
     return box, 0.72, [{"confidence": 0.72, "box": box}]
 
 
+def _hue_harmony_score(d: float) -> float:
+    """Map circular hue distance (0–180) to a colour-theory harmony score.
+
+    Rules (standard Itten / RYB wheel approximations on the HSV wheel):
+      Analogous          d <  30°  → 0.95  very harmonious
+      Analogous-wide  30–50°       → 0.82
+      Complementary  155–180°      → 0.90  high contrast but intentional
+      Split-comp     130–155°      → 0.78
+      Triadic         80–100°      → 0.72  (120° ± 20°)
+      Square / tetrad 80–100°      → 0.70  overlaps triadic
+      Near-neutral    50– 80°      → 0.55  awkward middle ground
+      Discordant      100–130°     → 0.45
+    """
+    if d < 30:
+        return 0.95
+    if d < 50:
+        return 0.82
+    if d < 80:
+        return 0.55
+    if d < 100:
+        return 0.72   # triadic / square
+    if d < 130:
+        return 0.45   # discordant
+    if d < 155:
+        return 0.78   # split-complementary
+    return 0.90       # complementary (155–180°)
+
+
 def harmony_score(colors):
-    hsv = [rgb_to_hsv(color) for color in colors]
+    """Compute outfit colour harmony using CIELab + colour-theory hue rules.
+
+    Neutral colours (grey, white, black, beige) are treated as universally
+    compatible and contribute a fixed 0.90 to every pair they appear in.
+    The final score weights hue theory (60%), perceptual Lab distance (20%),
+    saturation balance (12%), and value contrast (8%).
+    """
+    if len(colors) < 2:
+        return 0.0
+
+    hsv_list = [rgb_to_hsv(c) for c in colors]
+    lab_list = [_rgb_to_lab(c) for c in colors]
     scores = []
-    for i in range(len(hsv)):
-        for j in range(i + 1, len(hsv)):
-            distance = hue_distance(hsv[i][0], hsv[j][0])
-            saturation_balance = 1.0 - min(1.0, abs(float(hsv[i][1]) - float(hsv[j][1])))
-            value_balance = 1.0 - min(1.0, abs(float(hsv[i][2]) - float(hsv[j][2])))
 
-            if distance < 35:
-                hue_score = 0.96
-            elif 165 <= distance <= 195:
-                hue_score = 0.9
-            elif 95 <= distance <= 145:
-                hue_score = 0.78
-            elif distance < 70:
-                hue_score = 0.68
-            else:
-                hue_score = 0.48
+    for i in range(len(hsv_list)):
+        for j in range(i + 1, len(hsv_list)):
+            # Neutrals are compatible with any colour
+            if _is_neutral(hsv_list[i]) or _is_neutral(hsv_list[j]):
+                scores.append(0.90)
+                continue
 
-            scores.append((hue_score * 0.65) + (saturation_balance * 0.2) + (value_balance * 0.15))
+            d_hue = hue_distance(hsv_list[i][0], hsv_list[j][0])
+            hue_s = _hue_harmony_score(d_hue)
+
+            # CIELab perceptual distance (lower = more similar = harmonious for analogous)
+            lab_dist = float(np.linalg.norm(lab_list[i] - lab_list[j]))
+            # Normalise: ΔE ≈ 0 (identical) … 100+ (maximally different)
+            # Analogous palettes have low ΔE; complementary can still be high
+            lab_harmony = 1.0 - min(1.0, lab_dist / 80.0)
+            # For complementary pairs (high hue score despite high ΔE), blend differently
+            if d_hue >= 130:
+                lab_harmony = max(lab_harmony, 0.55)  # contrast is intentional
+
+            sat_i, sat_j = float(hsv_list[i][1]), float(hsv_list[j][1])
+            val_i, val_j = float(hsv_list[i][2]), float(hsv_list[j][2])
+            sat_balance = 1.0 - min(1.0, abs(sat_i - sat_j) * 1.4)
+            val_balance = 1.0 - min(1.0, abs(val_i - val_j) * 1.2)
+
+            pair = hue_s * 0.60 + lab_harmony * 0.20 + sat_balance * 0.12 + val_balance * 0.08
+            scores.append(pair)
 
     return float(np.mean(scores)) if scores else 0.0
 
 
 def compatibility_score(colors):
+    if len(colors) < 2:
+        return 0.5
     hsv = [rgb_to_hsv(color) for color in colors]
     values = np.array([color[2] for color in hsv], dtype=np.float32)
     saturations = np.array([color[1] for color in hsv], dtype=np.float32)
@@ -326,7 +402,8 @@ def compatibility_score(colors):
 
     contrast = clamp(float(values.max() - values.min()) * 1.25, 0.0, 1.0)
     saturation_control = 1.0 - clamp(float(saturations.std()) * 1.7, 0.0, 1.0)
-    hue_spread = np.mean([hue_distance(a, b) for i, a in enumerate(hues) for b in hues[i + 1 :]])
+    pairs = [hue_distance(a, b) for i, a in enumerate(hues) for b in hues[i + 1:]]
+    hue_spread = float(np.mean(pairs)) if pairs else 90.0
     palette_intent = 0.9 if hue_spread < 55 or 145 <= hue_spread <= 205 else 0.68
     return float((contrast * 0.3) + (saturation_control * 0.32) + (palette_intent * 0.38))
 
@@ -363,7 +440,9 @@ def item_regions(person_crop, person_box):
         right = int(width * bounds[2])
         bottom = int(height * bounds[3])
         crop = person_crop.crop((left, top, right, bottom))
-        colors.append(dominant_color_no_skin(crop))
+        dominant = dominant_color_no_skin(crop)
+        colors.append(dominant)
+        r, g, b = int(dominant[0]), int(dominant[1]), int(dominant[2])
         detections.append(
             {
                 "label": label,
@@ -373,6 +452,7 @@ def item_regions(person_crop, person_box):
                 "w": right - left,
                 "h": bottom - top,
                 "color": color,
+                "clothingColor": f"#{r:02x}{g:02x}{b:02x}",
             }
         )
 
