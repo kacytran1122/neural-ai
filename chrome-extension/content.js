@@ -311,11 +311,14 @@
     injectButton();
     interceptBuyButtons();
 
-    // Re-run on dynamic page updates (Amazon loads content lazily)
-    new MutationObserver(() => {
+    // Re-run on dynamic page updates (Amazon loads content lazily).
+    // Disconnect once the button is successfully injected to avoid a leak.
+    const observer = new MutationObserver(() => {
       injectButton();
       interceptBuyButtons();
-    }).observe(document.body, { childList: true, subtree: true });
+      if (document.getElementById("fitza-btn")) observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
   }
 
   if (document.readyState === "loading") {

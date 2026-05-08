@@ -14,6 +14,8 @@ const FLASK_SERVER_PATH = path.join(__dirname, "..", "ml", "flask_server.py");
 const PYTHON_BIN = process.env.PYTHON_BIN || "python";
 
 let flaskReady = false;
+const FLASK_MAX_RETRIES = 10;
+let flaskRetryCount = 0;
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
@@ -31,7 +33,7 @@ const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOAD_DIR),
   filename: (req, file, cb) => cb(null, Date.now() + path.extname(file.originalname)),
 });
-const upload = multer({ storage });
+const upload = multer({ storage, limits: { fileSize: 10 * 1024 * 1024 } });
 
 // --- Flask process management ---
 
@@ -48,8 +50,14 @@ function startFlaskProcess() {
 
   flask.on("exit", (code) => {
     flaskReady = false;
-    console.warn(`Flask exited (code ${code}), restarting in 2s...`);
-    setTimeout(startFlaskProcess, 2000);
+    if (flaskRetryCount >= FLASK_MAX_RETRIES) {
+      console.error(`Flask failed ${FLASK_MAX_RETRIES} times — giving up. Restart the server to try again.`);
+      return;
+    }
+    const delay = Math.min(2000 * Math.pow(2, flaskRetryCount), 30000);
+    flaskRetryCount++;
+    console.warn(`Flask exited (code ${code}), retry ${flaskRetryCount}/${FLASK_MAX_RETRIES} in ${delay}ms...`);
+    setTimeout(startFlaskProcess, delay);
   });
 }
 
@@ -110,6 +118,25 @@ function callFlaskAnalyzer(imagePath) {
   });
 }
 
+// --- Simple per-IP rate limiter for the analyze endpoint ---
+
+const analyzeRateLimit = (() => {
+  const hits = new Map();
+  const WINDOW_MS = 60_000;
+  const MAX_REQ = 30;
+  return (req, res, next) => {
+    const ip = req.ip || req.socket?.remoteAddress || "unknown";
+    const now = Date.now();
+    const recent = (hits.get(ip) || []).filter((t) => now - t < WINDOW_MS);
+    if (recent.length >= MAX_REQ) {
+      return res.status(429).json({ error: "Too many requests. Please wait before scanning again." });
+    }
+    recent.push(now);
+    hits.set(ip, recent);
+    next();
+  };
+})();
+
 // --- API routes ---
 
 app.get("/api/health", (req, res) => {
@@ -122,7 +149,7 @@ app.post("/api/upload", upload.single("image"), (req, res) => {
   res.json({ message: "Image uploaded successfully", filename: req.file.filename, path: req.file.path });
 });
 
-app.post(["/api/analyze", "/api/score"], upload.single("image"), async (req, res) => {
+app.post(["/api/analyze", "/api/score"], analyzeRateLimit, upload.single("image"), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "No image uploaded" });
 
   if (!flaskReady) {
@@ -150,6 +177,7 @@ startFlaskProcess();
 waitForFlask(120000)
   .then(() => {
     flaskReady = true;
+    flaskRetryCount = 0;
     console.log("Flask ML server ready — analysis enabled.");
   })
   .catch((err) => {

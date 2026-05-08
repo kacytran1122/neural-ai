@@ -7,9 +7,8 @@ Original file is located at
     https://colab.research.google.com/drive/1KHmSfC8YdBPqi1A9qxY-EYsl1EyRt2sM
 """
 
-!pip install torch torchvision
-!pip install git+https://github.com/openai/CLIP.git
-!pip install pillow numpy
+# Dependencies: torch torchvision openai-clip pillow numpy
+# Install with: pip install torch torchvision pillow numpy git+https://github.com/openai/CLIP.git
 
 import os
 from typing import List, Dict, Any

@@ -422,8 +422,9 @@ def recommendation(overall, harmony, compatibility, pose):
 
     if pose_note and overall < 76:
         tips.append(f"{pose_note}rescan from a steadier angle so the top and bottom read clearly together.")
-    if overall < 66 and tips[-1] != "Keep the change focused: swap one anchor piece first, then rescan before changing the whole look.":
-        tips.append("Keep the change focused: swap one anchor piece first, then rescan before changing the whole look.")
+    focus_tip = "Keep the change focused: swap one anchor piece first, then rescan before changing the whole look."
+    if overall < 66 and focus_tip not in tips:
+        tips.append(focus_tip)
 
     return " ".join(dict.fromkeys(tips))
 

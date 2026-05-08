@@ -78,9 +78,13 @@ function selectRecommendation(score: OutfitScore, seen: Set<string>): string | n
   else if (compatibility < colorHarmony - 8)      context = "compat_low"
   else                                            context = "good"
 
-  const pool      = RECOMMENDATION_BANK[context]
-  const available = pool.filter((r) => !seen.has(r))
-  if (!available.length) return null
+  const pool = RECOMMENDATION_BANK[context]
+  let available = pool.filter((r) => !seen.has(r))
+  if (!available.length) {
+    // All tips in this context seen — cycle by clearing this pool from seen
+    pool.forEach((r) => seen.delete(r))
+    available = [...pool]
+  }
   return available[Math.floor(Math.random() * available.length)]
 }
 
@@ -182,6 +186,8 @@ export default function Page() {
   const [isPhone, setIsPhone] = useState<boolean | null>(null)
 
   const [entered, setEntered] = useState(false)
+  const [cameraFailed, setCameraFailed] = useState(false)
+  const [cameraKey, setCameraKey] = useState(0)
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
   // const [showExtensionModal, setShowExtensionModal] = useState(false)
   // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
@@ -428,6 +434,7 @@ export default function Page() {
     let stream: MediaStream | undefined
     let cancelled = false
 
+    setCameraFailed(false)
     currentDetections.current = []
     renderBoxes.current = []
     analysisImageSize.current = null
@@ -508,6 +515,7 @@ export default function Page() {
           }
         }
         
+        setCameraFailed(true)
         setFitContext("Camera permission needed")
         setAnalysisError(`${message}\n\n${details}`)
       })
@@ -516,7 +524,7 @@ export default function Page() {
       cancelled = true
       stream?.getTracks().forEach((track) => track.stop())
     }
-  }, [entered, cameraMode])
+  }, [entered, cameraMode, cameraKey])
 
   useEffect(() => {
     if (!entered) return
@@ -725,7 +733,7 @@ export default function Page() {
           <h1 className="text-2xl font-semibold tracking-normal">FITZA AI</h1>
 
           <div className="flex items-center gap-5">
-            <div className="hidden gap-10 text-sm md:flex">
+            <div className="flex gap-4 text-[11px] md:gap-10 md:text-sm">
               {tabs.map((tab) => (
                 <button
                   key={tab}
@@ -954,9 +962,11 @@ export default function Page() {
                 ? "Full outfit detected"
                 : detections.length
                   ? "Person detected"
-                  : score.verdict === "Show top and bottom"
-                    ? "Show top and bottom"
-                    : "Waiting for full outfit"}
+                  : score.verdict === "One person at a time"
+                    ? "One person at a time"
+                    : score.verdict === "Show top and bottom"
+                      ? "Show top and bottom"
+                      : "Waiting for full outfit"}
           </span>
         </div>
         <p className="mt-3 text-xs text-white/60">
@@ -966,6 +976,22 @@ export default function Page() {
               ? "Connecting to Fitza AI analyzer..."
               : analysisError || "Live analysis refreshes every few seconds."}
         </p>
+        {cameraFailed && (
+          <div className="mt-3 flex gap-2">
+            <button
+              onClick={() => { setEntered(false); setCameraFailed(false) }}
+              className="rounded-full border border-white/25 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10"
+            >
+              Go Back
+            </button>
+            <button
+              onClick={() => { setCameraFailed(false); setCameraKey((k) => k + 1) }}
+              className="rounded-full bg-sky-400 px-3 py-1.5 text-xs font-semibold text-black transition hover:bg-sky-300"
+            >
+              Try Again
+            </button>
+          </div>
+        )}
       </section>
 
       <section className="absolute bottom-5 left-4 right-4 rounded-lg border border-white/15 bg-black/65 p-4 backdrop-blur md:bottom-8 md:left-auto md:right-8 md:w-96">

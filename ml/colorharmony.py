@@ -7,10 +7,8 @@ Original file is located at
     https://colab.research.google.com/drive/1DrE7bnICM1NCu9dladClrTheiI4l7KQR
 """
 
-# pip install pytorch library and openai CLIP model
-!pip install torch torchvision
-!pip install git+https://github.com/openai/CLIP.git
-!pip install pillow opencv-python numpy
+# Dependencies: torch torchvision openai-clip pillow opencv-python numpy
+# Install with: pip install torch torchvision pillow opencv-python numpy git+https://github.com/openai/CLIP.git
 
 import torch
 import clip
