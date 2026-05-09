@@ -58,7 +58,12 @@ function startFlaskProcess() {
     const delay = Math.min(2000 * Math.pow(2, flaskRetryCount), 30000);
     flaskRetryCount++;
     console.warn(`Flask exited (code ${code}), retry ${flaskRetryCount}/${FLASK_MAX_RETRIES} in ${delay}ms...`);
-    setTimeout(startFlaskProcess, delay);
+    setTimeout(() => {
+      startFlaskProcess();
+      waitForFlask(300000)
+        .then(() => { flaskReady = true; flaskRetryCount = 0; console.log("Flask ML server ready — analysis re-enabled."); })
+        .catch((err) => { console.error("Flask restart failed:", err.message); });
+    }, delay);
   });
 }
 
@@ -145,6 +150,7 @@ function httpsGet(url) {
     const req = https.get(url, (res) => {
       let data = "";
       res.on("data", (chunk) => (data += chunk));
+      res.on("error", reject);
       res.on("end", () => {
         try { resolve({ status: res.statusCode, body: JSON.parse(data) }); }
         catch { reject(new Error("Invalid JSON from weather API")); }
@@ -155,31 +161,7 @@ function httpsGet(url) {
   });
 }
 
-// Country code (ISO 3166-1 alpha-2, lowercase) → primary native language tag.
-// English-speaking countries map to "en" so Nominatim skips the second call.
-const COUNTRY_NATIVE_LANG = {
-  jp:"ja", cn:"zh", tw:"zh", hk:"zh", kr:"ko", th:"th", vn:"vi",
-  id:"id", my:"ms", ph:"fil", mm:"my", kh:"km", la:"lo", mn:"mn",
-  in:"hi", pk:"ur", bd:"bn", np:"ne", lk:"si",
-  ir:"fa", sa:"ar", ae:"ar", eg:"ar", iq:"ar", sy:"ar", jo:"ar",
-  lb:"ar", om:"ar", kw:"ar", bh:"ar", qa:"ar", ye:"ar",
-  il:"he", tr:"tr",
-  de:"de", at:"de", ch:"de",
-  fr:"fr", be:"fr",
-  es:"es", mx:"es", ar:"es", co:"es", cl:"es", pe:"es",
-  ve:"es", ec:"es", bo:"es", py:"es", uy:"es", cr:"es",
-  gt:"es", hn:"es", sv:"es", ni:"es", pa:"es", do:"es", cu:"es",
-  it:"it", pt:"pt", br:"pt",
-  nl:"nl", pl:"pl", cz:"cs", sk:"sk", hu:"hu",
-  ro:"ro", bg:"bg", hr:"hr", rs:"sr", si:"sl",
-  ru:"ru", ua:"uk", by:"be",
-  se:"sv", no:"no", dk:"da", fi:"fi",
-  gr:"el", lt:"lt", lv:"lv", ee:"et",
-  us:"en", gb:"en", au:"en", ca:"en", nz:"en", ie:"en", za:"en",
-};
-
-// Nominatim reverse geocoding with optional Accept-Language header.
-// Without a language header, Nominatim returns names in the local OSM language.
+// Nominatim reverse geocoding — returns names in the local OSM language.
 function nominatimReverse(lat, lon, lang) {
   return new Promise((resolve, reject) => {
     const headers = {
@@ -207,8 +189,7 @@ function nominatimReverse(lat, lon, lang) {
 }
 
 // GET /api/location?lat=&lon=
-// Returns city and country in the native language of the country (Nominatim/OSM).
-// No API key required.
+// Returns city and country from a single Nominatim call. No API key required.
 app.get("/api/location", async (req, res) => {
   const latNum = parseFloat(req.query.lat);
   const lonNum = parseFloat(req.query.lon);
@@ -216,29 +197,10 @@ app.get("/api/location", async (req, res) => {
     return res.status(400).json({ error: "lat and lon must be valid numbers" });
   }
   try {
-    // First call — no language header → Nominatim returns local OSM name.
     const raw = await nominatimReverse(latNum, lonNum, null);
-    const countryCode = (raw.address?.country_code ?? "").toLowerCase();
-    const nativeLang = COUNTRY_NATIVE_LANG[countryCode] ?? null;
-
-    let city = raw.address?.city || raw.address?.town || raw.address?.village || raw.address?.county || "";
-    let country = raw.address?.country ?? "";
-
-    // If the local OSM name is not in the native script (e.g. Nominatim returned
-    // English for a non-English country), make a second targeted call.
-    if (nativeLang && nativeLang !== "en") {
-      try {
-        const native = await nominatimReverse(latNum, lonNum, nativeLang);
-        const nCity = native.address?.city || native.address?.town || native.address?.village || native.address?.county || "";
-        const nCountry = native.address?.country ?? "";
-        if (nCity) city = nCity;
-        if (nCountry) country = nCountry;
-      } catch {
-        // fall through — keep what the first call returned
-      }
-    }
-
-    res.json({ city, country, lang: nativeLang ?? "en" });
+    const city = raw.address?.city || raw.address?.town || raw.address?.village || raw.address?.county || "";
+    const country = raw.address?.country ?? "";
+    res.json({ city, country });
   } catch (err) {
     res.status(502).json({ error: err.message });
   }
@@ -317,7 +279,7 @@ app.listen(PORT, () => {
 });
 
 startFlaskProcess();
-waitForFlask(120000)
+waitForFlask(300000)
   .then(() => {
     flaskReady = true;
     flaskRetryCount = 0;

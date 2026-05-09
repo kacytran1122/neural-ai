@@ -14,7 +14,7 @@ Usage
 
 Options
 -------
---epochs     N      Number of training epochs        (default: 20)
+--epochs     N      Number of training epochs        (default: 50)
 --lr         F      Learning rate                    (default: 0.001)
 --batch-size N      Outfits per gradient step        (default: 32)
 --eval-only         Skip training, run test-set AUC only
@@ -99,7 +99,7 @@ class SyntheticCompatibilityDataset(Dataset):
 
 # ── AUC evaluation ─────────────────────────────────────────────────────────────
 
-def evaluate(model: nn.Module, dataset: PolyvoreCompatibilityDataset, device: str) -> dict:
+def evaluate(model: nn.Module, dataset: Dataset, device: str) -> dict:
     model.eval()
     loader = DataLoader(
         dataset, batch_size=1, shuffle=False,

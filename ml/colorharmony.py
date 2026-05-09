@@ -14,37 +14,8 @@ import torch
 import clip
 from PIL import Image
 
-# Load model
 device = "cuda" if torch.cuda.is_available() else "cpu"
 model, preprocess = clip.load("ViT-B/32", device=device)
-
-# Load image
-image = preprocess(Image.open("outfit.jpg")).unsqueeze(0).to(device)
-
-# Example text prompts 
-text = clip.tokenize([
-    "a casual outfit",
-    "a formal outfit",
-    "a sporty outfit",
-    "a stylish outfit"
-]).to(device)
-
-# Inference
-with torch.no_grad():
-    image_features = model.encode_image(image)
-    text_features = model.encode_text(text)
-
-    similarity = (image_features @ text_features.T).softmax(dim=-1)
-
-print("Similarity scores:", similarity)
-
-# Save weights
-torch.save(model.state_dict(), "clip_vitb32.pth")
-
-# Load later
-model, _ = clip.load("ViT-B/32", device=device)
-model.load_state_dict(torch.load("clip_vitb32.pth"))
-model.eval()
 
 import cv2
 import numpy as np
@@ -115,18 +86,7 @@ def analyze_outfit(image_path):
         "harmony_score": harmony
     }
 
-result = analyze_outfit("outfit.jpg")
-
-print("Harmony Score:", result["harmony_score"])
-
-result = analyze_outfit("outfit_2_top_right.jpg")
-
-print("Harmony Score:", result["harmony_score"])
-
-result = analyze_outfit("outfit_3_bottom_left.jpg")
-
-print("Harmony Score:", result["harmony_score"])
-
-result = analyze_outfit("outfit_4_bottom_right.jpg")
-
-print("Harmony Score:", result["harmony_score"])
+if __name__ == "__main__":
+    for image_path in ["outfit.jpg", "outfit_2_top_right.jpg", "outfit_3_bottom_left.jpg", "outfit_4_bottom_right.jpg"]:
+        result = analyze_outfit(image_path)
+        print(f"Harmony Score ({image_path}):", result["harmony_score"])

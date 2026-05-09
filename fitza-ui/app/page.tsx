@@ -203,7 +203,6 @@ export default function Page() {
 
   const [weather, setWeather] = useState<WeatherData | null>(null)
   const [location, setLocation] = useState<LocationData | null>(null)
-  const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(null)
 
   const [entered, setEntered] = useState(false)
   const [cameraFailed, setCameraFailed] = useState(false)
@@ -570,28 +569,48 @@ export default function Page() {
     setApiStatus("connecting")
     setAnalysisError("")
 
-    const controller = new AbortController()
-    const warmupTimeout = window.setTimeout(() => controller.abort(), 90_000)
+    let cancelled = false
+    let backendReachable = false
+    const POLL_MS = 2500
+    const deadline = Date.now() + 90_000
 
-    fetch(`${API_BASE}/api/health`, { cache: "no-store", signal: controller.signal })
-      .then((res) => {
-        if (res.ok) {
-          setApiStatus("ready")
-        } else {
-          setApiStatus("error")
-          setAnalysisError("Fitza AI analyzer is unavailable. Check your connection and try again.")
+    const poll = async () => {
+      while (!cancelled && Date.now() < deadline) {
+        try {
+          const ctrl = new AbortController()
+          const t = window.setTimeout(() => ctrl.abort(), 5000)
+          const res = await fetch(`${API_BASE}/api/health`, {
+            cache: "no-store",
+            signal: ctrl.signal,
+          })
+          window.clearTimeout(t)
+          if (cancelled) return
+
+          backendReachable = true
+          if (res.ok) {
+            setApiStatus("ready")
+            setAnalysisError("")
+            return
+          }
+          // 503 = backend running but Flask still loading — keep polling
+        } catch {
+          // ECONNREFUSED or AbortError — backend not yet reachable, keep trying
+          if (cancelled) return
         }
-      })
-      .catch(() => {
+        await new Promise<void>((r) => window.setTimeout(r, POLL_MS))
+      }
+      if (!cancelled) {
         setApiStatus("error")
-        setAnalysisError("Could not reach Fitza AI. Make sure the backend is running.")
-      })
-      .finally(() => window.clearTimeout(warmupTimeout))
-
-    return () => {
-      controller.abort()
-      window.clearTimeout(warmupTimeout)
+        setAnalysisError(
+          backendReachable
+            ? "ML model is still loading — this can take a few minutes on first run. Reload when ready."
+            : "Could not reach Fitza AI. Make sure the backend is running on port 3001."
+        )
+      }
     }
+
+    poll()
+    return () => { cancelled = true }
   }, [entered, cameraMode])
 
   useEffect(() => {
@@ -633,21 +652,20 @@ export default function Page() {
       (pos) => {
         const lat = pos.coords.latitude
         const lon = pos.coords.longitude
-        setUserCoords({ lat, lon })
 
         // Weather and location run in parallel — neither blocks the other.
         fetch(`${API_BASE}/api/weather?lat=${lat}&lon=${lon}`, { cache: "no-store" })
-          .then((r) => r.json())
-          .then((data) => setWeather(data))
+          .then((r) => { if (!r.ok) throw new Error(`weather ${r.status}`); return r.json(); })
+          .then((data: WeatherData) => setWeather(data))
           .catch(() => {})
 
         fetch(`${API_BASE}/api/location?lat=${lat}&lon=${lon}`, { cache: "no-store" })
-          .then((r) => r.json())
+          .then((r) => { if (!r.ok) throw new Error(`location ${r.status}`); return r.json(); })
           .then((data: LocationData) => setLocation(data))
           .catch(() => {})
       },
       () => {},
-      { timeout: 8000 },
+      { timeout: 8000, enableHighAccuracy: false, maximumAge: 300000 },
     )
   }, [entered])
 
@@ -1125,7 +1143,7 @@ export default function Page() {
 
       {/* ── Corner widgets (desktop only) ─────────────────────────────── */}
       <div className="absolute right-4 top-4 hidden flex-col gap-2 md:flex md:right-6 md:top-6">
-        <MapBox coords={userCoords} location={location} />
+        <LocationBox location={location} />
         <WeatherBox weather={weather} />
       </div>
     </main>
@@ -1150,7 +1168,13 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
   return (
     <div className="w-36 rounded-lg border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
       <p className="mb-1 text-[10px] uppercase tracking-wide text-sky-300">Weather</p>
-      {weather ? (
+      {!weather ? (
+        <p className="text-xs text-white/40">Locating…</p>
+      ) : weather.configured === false ? (
+        <p className="text-[10px] leading-5 text-white/40">
+          Add <span className="font-mono text-white/60">OPENWEATHER_API_KEY</span> to backend .env
+        </p>
+      ) : (
         <>
           <div className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1170,66 +1194,22 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
             🌧 {weather.rainPercent !== null ? `${weather.rainPercent}% rain` : "—"}
           </p>
         </>
-      ) : (
-        <p className="text-xs text-white/40">Locating…</p>
       )}
     </div>
   )
 }
 
-function MapBox({
-  coords,
-  location,
-}: {
-  coords: { lat: number; lon: number } | null
-  location: LocationData | null
-}) {
-  const googleKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
-
+function LocationBox({ location }: { location: LocationData | null }) {
   return (
-    <div className="w-36 overflow-hidden rounded-lg border border-white/15 bg-black/60 backdrop-blur">
-      <p className="px-3 py-1.5 text-[10px] uppercase tracking-wide text-sky-300">Location</p>
-      {coords ? (
-        <>
-          {googleKey ? (
-            <iframe
-              title="map"
-              width="144"
-              height="90"
-              style={{ border: 0, display: "block" }}
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-              src={`https://www.google.com/maps/embed/v1/place?key=${googleKey}&q=${coords.lat},${coords.lon}&zoom=13`}
-            />
-          ) : (
-            <iframe
-              title="map"
-              width="144"
-              height="90"
-              style={{ border: 0, display: "block" }}
-              loading="lazy"
-              src={`https://www.openstreetmap.org/export/embed.html?bbox=${coords.lon - 0.015},${coords.lat - 0.01},${coords.lon + 0.015},${coords.lat + 0.01}&layer=mapnik&marker=${coords.lat},${coords.lon}`}
-            />
-          )}
-          <div className="px-2.5 py-2">
-            {location ? (
-              <>
-                <p className="truncate text-[12px] font-semibold leading-tight text-white">
-                  {location.city}
-                </p>
-                <p className="truncate text-[10px] leading-tight text-white/50">
-                  {location.country}
-                </p>
-              </>
-            ) : (
-              <p className="text-[10px] text-white/30">Locating…</p>
-            )}
-          </div>
-        </>
+    <div className="w-36 rounded-lg border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
+      <p className="mb-1 text-[10px] uppercase tracking-wide text-sky-300">Location</p>
+      {!location ? (
+        <p className="text-xs text-white/40">Locating…</p>
       ) : (
-        <div className="flex h-[116px] items-center justify-center text-xs text-white/40">
-          No location
-        </div>
+        <>
+          <p className="truncate text-[12px] font-semibold leading-tight text-white">{location.city}</p>
+          <p className="truncate text-[10px] leading-tight text-white/50">{location.country}</p>
+        </>
       )}
     </div>
   )
