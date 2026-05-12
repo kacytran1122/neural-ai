@@ -408,29 +408,46 @@ def compatibility_score(colors):
     return float((contrast * 0.3) + (saturation_control * 0.32) + (palette_intent * 0.38))
 
 
-def item_regions(person_crop, person_box):
+def item_regions(person_crop, person_box, keypoints=None):
+    """Extract top/bottom clothing regions from the person crop.
+
+    When *full_image* (the original PIL image) is supplied, attempts to use
+    YOLO-Pose keypoints to derive exact shoulder/hip-aligned crop bounds.
+    Falls back to fixed percentage heuristics when pose detection fails or
+    when the pose model is unavailable.
+    """
     width, height = person_crop.size
     x1, y1, _, _ = person_box
     absolute_x = int(x1)
     absolute_y = int(y1)
 
-    if width > height * 1.15:
-        # Reclined pose: split left/right across the frame.
-        # Kept wider horizontally because hands lie along the body axis in this pose.
-        regions = [
-            ("top",    (0.12, 0.22, 0.42, 0.76), "#38bdf8"),
-            ("bottom", (0.42, 0.22, 0.78, 0.76), "#f97316"),
-        ]
-    else:
-        # Upright pose.
-        # Horizontal bounds are kept tight (28-72%) to exclude arms and hands,
-        # which typically appear near the sides of the person bounding box.
-        # A 6% gap between top (ends at 52%) and bottom (starts at 58%) prevents
-        # the shirt hem from being read as part of the trousers.
-        regions = [
-            ("top",    (0.28, 0.15, 0.72, 0.52), "#38bdf8"),
-            ("bottom", (0.28, 0.58, 0.72, 0.82), "#f97316"),
-        ]
+    top_bounds    = None
+    bottom_bounds = None
+
+    # ── Attempt pose-based bounds ─────────────────────────────────────────
+    if keypoints is not None and width <= height * 1.15:
+        # Only apply pose split for upright poses; reclined poses use heuristic.
+        try:
+            from pose_regions import bounds_from_keypoints
+            top_bounds, bottom_bounds = bounds_from_keypoints(keypoints, person_box)
+        except Exception:
+            pass
+
+    # ── Fall back to fixed heuristics ─────────────────────────────────────
+    if top_bounds is None or bottom_bounds is None:
+        if width > height * 1.15:
+            # Reclined pose: split left/right across the frame.
+            top_bounds    = (0.12, 0.22, 0.42, 0.76)
+            bottom_bounds = (0.42, 0.22, 0.78, 0.76)
+        else:
+            # Upright pose: fixed 28-72% horizontal, 6% gap at hip line.
+            top_bounds    = (0.28, 0.15, 0.72, 0.52)
+            bottom_bounds = (0.28, 0.58, 0.72, 0.82)
+
+    regions = [
+        ("top",    top_bounds,    "#38bdf8"),
+        ("bottom", bottom_bounds, "#f97316"),
+    ]
 
     detections = []
     colors = []
@@ -580,18 +597,39 @@ def analyze(image_path):
             "recommendation": "",
         }
 
-    clothing_detections, colors = item_regions(person_crop, box)
+    # Run pose detection once — shared by crop-bound calculation and body-part viz.
+    kps = None
+    try:
+        from pose_regions import extract_keypoints
+        kps = extract_keypoints(image, box)
+    except Exception:
+        pass
+
+    clothing_detections, colors = item_regions(person_crop, box, keypoints=kps)
     harmony = harmony_score(colors)
     compatibility = compatibility_score(colors)
     overall = int(round((((harmony * 0.4) + (compatibility * 0.45)) / 0.85) * 100))
     harmony_pct = int(round(harmony * 100))
     compatibility_pct = int(round(compatibility * 100))
 
+    # Build per-body-part detections for visualization.
+    # Falls back to simple top/bottom boxes if pose is unavailable.
+    part_dets = []
+    if kps is not None:
+        try:
+            from pose_regions import body_part_boxes
+            part_dets = body_part_boxes(kps, box, image,
+                                        dominant_color_fn=dominant_color_no_skin)
+        except Exception:
+            pass
+    viz_detections = ([person_detection(box, confidence)]
+                      + (part_dets if part_dets else clothing_detections))
+
     return {
         "personDetected": True,
         "personCount": 1,
         "image": {"width": width, "height": height},
-        "detections": [person_detection(box, confidence), *clothing_detections],
+        "detections": viz_detections,
         "score": {
             "overall": overall,
             "colorHarmony": harmony_pct,

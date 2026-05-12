@@ -431,7 +431,7 @@ export default function Page() {
           ? `${scoreOverallRef.current > 0 ? "Scoring outfit" : "Person detected"} ${Math.round(box.confidence * 100)}%`
           : box.label
 
-      const hasColorSwatch = (box.label === "top" || box.label === "bottom") && !!box.clothingColor
+      const hasColorSwatch = !!box.clothingColor
       const swatchW = hasColorSwatch ? 18 : 0
       const bgW = Math.max(178, label.length * 8 + 24 + swatchW + (hasColorSwatch ? 8 : 0))
       const labelTop = Math.max(0, y - 32)

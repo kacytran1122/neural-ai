@@ -13,7 +13,11 @@
     "https://www.amazon.com/*",
     "https://www.amazon.co.uk/*",
     "https://www.amazon.ca/*",
-    "https://www.amazon.com.au/*"
+    "https://www.amazon.com.au/*",
+    "https://www.shein.com/*",
+    "https://us.shein.com/*",
+    "https://www.shein.co.uk/*",
+    "https://www.temu.com/*"
   ],
   "content_scripts": [
     {
@@ -21,7 +25,11 @@
         "https://www.amazon.com/*",
         "https://www.amazon.co.uk/*",
         "https://www.amazon.ca/*",
-        "https://www.amazon.com.au/*"
+        "https://www.amazon.com.au/*",
+        "https://www.shein.com/*",
+        "https://us.shein.com/*",
+        "https://www.shein.co.uk/*",
+        "https://www.temu.com/*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"
