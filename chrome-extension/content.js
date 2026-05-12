@@ -113,18 +113,39 @@
   // ── Preference storage (prefixed to avoid collision with page localStorage) ─
   const K_GENDER  = "fitza_v1_gender";
   const K_BUDGET  = "fitza_v1_budget";
+  const K_SKIN    = "fitza_v1_skin";
   const K_SESSION = "fitza_v1_session";
 
   function getPrefs() {
     return {
       gender: localStorage.getItem(K_GENDER),
       budget: localStorage.getItem(K_BUDGET),
+      skin:   localStorage.getItem(K_SKIN),
     };
   }
-  function savePrefs(gender, budget) {
+  function savePrefs(gender, budget, skin) {
     localStorage.setItem(K_GENDER, gender);
     localStorage.setItem(K_BUDGET, budget);
+    if (skin) localStorage.setItem(K_SKIN, skin);
   }
+
+  // ── Skin tone catalogue ──────────────────────────────────────────────────────
+  const SKIN_TONES = [
+    { id: "fair",   label: "Fair",   hex: "#F6D5B2" },
+    { id: "light",  label: "Light",  hex: "#ECC89A" },
+    { id: "medium", label: "Medium", hex: "#C49367" },
+    { id: "tan",    label: "Tan",    hex: "#8E5B2F" },
+    { id: "deep",   label: "Deep",   hex: "#4B2716" },
+  ];
+
+  // Preferred pairing colors per skin tone — leads the suggestion hints.
+  const SKIN_TONE_PALETTES = {
+    fair:   ["ivory", "navy", "lavender", "sage", "champagne", "dusty rose"],
+    light:  ["camel", "navy", "blush", "olive", "warm white", "coral"],
+    medium: ["gold", "olive", "cognac", "terracotta", "warm white", "navy"],
+    tan:    ["gold", "burgundy", "emerald", "deep teal", "ivory", "navy"],
+    deep:   ["white", "cobalt", "gold", "bright coral", "fuchsia", "ivory"],
+  };
   function getSession() {
     try { return JSON.parse(sessionStorage.getItem(K_SESSION) || "null") || {}; }
     catch { return {}; }
@@ -542,6 +563,36 @@
       }
       .fitza-modal-confirm:hover { opacity:.88; }
       .fitza-modal-confirm:disabled { opacity:.4; cursor:not-allowed; }
+
+      /* ── Skin tone swatches ── */
+      .fitza-skin-row {
+        display:flex; justify-content:space-between; gap:6px;
+      }
+      .fitza-skin-option {
+        display:flex; flex-direction:column; align-items:center; gap:5px;
+        cursor:pointer; flex:1;
+      }
+      .fitza-skin-swatch {
+        width:38px; height:38px; border-radius:50%;
+        border:3px solid transparent;
+        transition:transform .15s, border-color .15s, box-shadow .15s;
+      }
+      .fitza-skin-option:hover .fitza-skin-swatch {
+        transform:scale(1.12);
+      }
+      .fitza-skin-option.selected .fitza-skin-swatch {
+        border-color:#fbbf24;
+        box-shadow:0 0 0 3px rgba(251,191,36,.3);
+      }
+      .fitza-skin-lbl {
+        font-size:10px; color:rgba(255,255,255,.45);
+        transition:color .15s;
+      }
+      .fitza-skin-option.selected .fitza-skin-lbl { color:#fbbf24; }
+      .fitza-skin-optional {
+        font-size:10px; color:rgba(255,255,255,.3);
+        margin-top:-6px; margin-bottom:2px;
+      }
     `;
     document.head.appendChild(el);
   }
@@ -553,7 +604,7 @@
 
     overlay.innerHTML = `
       <div id="fitza-modal">
-        <h2>✦ Welcome to Fitza</h2>
+        <h2>Welcome to Fitza</h2>
         <p class="fitza-modal-sub">Quick setup so we can find the right formal pieces for you.</p>
 
         <div class="fitza-modal-section">
@@ -561,6 +612,18 @@
           <div class="fitza-toggle-group">
             <div class="fitza-toggle" data-group="gender" data-val="men">👔 Men</div>
             <div class="fitza-toggle" data-group="gender" data-val="women">👗 Women</div>
+          </div>
+        </div>
+
+        <div class="fitza-modal-section">
+          <label>Your skin tone <span style="font-weight:400;text-transform:none;letter-spacing:0;color:rgba(255,255,255,.35)">(optional)</span></label>
+          <p class="fitza-skin-optional">Helps us suggest colors that suit you better.</p>
+          <div class="fitza-skin-row">
+            ${SKIN_TONES.map((s) => `
+              <div class="fitza-skin-option" data-group="skin" data-val="${s.id}">
+                <div class="fitza-skin-swatch" style="background:${s.hex}"></div>
+                <span class="fitza-skin-lbl">${s.label}</span>
+              </div>`).join("")}
           </div>
         </div>
 
@@ -580,12 +643,20 @@
 
     document.body.appendChild(overlay);
 
-    let gender = null, budget = null;
+    let gender = null, budget = null, skin = null;
 
     overlay.addEventListener("click", (e) => {
-      const t = e.target.closest(".fitza-toggle");
+      const t = e.target.closest(".fitza-toggle, .fitza-skin-option");
       if (!t) return;
       const group = t.dataset.group;
+
+      if (group === "skin") {
+        overlay.querySelectorAll(".fitza-skin-option").forEach((el) => el.classList.remove("selected"));
+        t.classList.add("selected");
+        skin = t.dataset.val;
+        return;
+      }
+
       overlay.querySelectorAll(`[data-group="${group}"]`).forEach((el) => el.classList.remove("selected"));
       t.classList.add("selected");
       if (group === "gender") gender = t.dataset.val;
@@ -596,7 +667,7 @@
     document.getElementById("fitza-modal-ok").addEventListener("click", () => {
       if (!gender || !budget) return;
       overlay.remove();
-      onComplete(gender, budget);
+      onComplete(gender, budget, skin);
     });
   }
 
@@ -604,20 +675,21 @@
   function showPanel() {
     const prefs = getPrefs();
     if (!prefs.gender || !prefs.budget) {
-      showOnboarding((gender, budget) => {
-        savePrefs(gender, budget);
-        renderPanel(gender, budget);
+      showOnboarding((gender, budget, skin) => {
+        savePrefs(gender, budget, skin);
+        renderPanel(gender, budget, skin);
       });
     } else {
-      renderPanel(prefs.gender, prefs.budget);
+      renderPanel(prefs.gender, prefs.budget, prefs.skin);
     }
   }
 
-  function renderPanel(gender, budget) {
+  function renderPanel(gender, budget, skin) {
     const { title, category, color } = getProductInfo();
     const catalog  = FORMAL[gender] || FORMAL.men;
     const items    = catalog[category] || catalog.default;
-    const colors   = complementaryColors(color);
+    // If a skin tone is set, lead with its curated palette; otherwise use colour pairings.
+    const colors   = (skin && SKIN_TONE_PALETTES[skin]) || complementaryColors(color);
     const done     = getDoneItems();
     const missing  = getMissing(gender);
     const checklist= OUTFIT_CHECKLIST[gender] || OUTFIT_CHECKLIST.men;
@@ -643,7 +715,7 @@
         </div>
         <div class="fitza-head-actions">
           <button class="fitza-prefs-btn" id="fitza-reset-prefs" title="Change preferences">
-            ${isMen ? "👔" : "👗"} ${budgetLabel} · ${ADAPTER.name}
+            ${skin ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${SKIN_TONES.find(s=>s.id===skin)?.hex || '#888'};vertical-align:middle;margin-right:4px"></span>` : ""}${isMen ? "👔" : "👗"} ${budgetLabel}
           </button>
           <button class="fitza-x" id="fitza-close-btn">✕</button>
         </div>
@@ -709,6 +781,7 @@
     document.getElementById("fitza-reset-prefs").addEventListener("click", () => {
       localStorage.removeItem(K_GENDER);
       localStorage.removeItem(K_BUDGET);
+      localStorage.removeItem(K_SKIN);
       panel.classList.remove("fitza-open");
       panel.classList.add("fitza-close");
       setTimeout(showPanel, 320);
@@ -729,7 +802,7 @@
     if (colorNode) {
       new MutationObserver(() => {
         const prefs2 = getPrefs();
-        if (prefs2.gender && prefs2.budget) renderPanel(prefs2.gender, prefs2.budget);
+        if (prefs2.gender && prefs2.budget) renderPanel(prefs2.gender, prefs2.budget, prefs2.skin);
       }).observe(colorNode, { childList: true, subtree: true, characterData: true });
     }
 
