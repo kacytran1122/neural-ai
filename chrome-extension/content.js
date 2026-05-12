@@ -105,6 +105,41 @@
         return `https://www.temu.com/search_result.html?search_key=${encodeURIComponent(q)}${filters[budgetId] || ""}`;
       },
     },
+    {
+      name: "Walmart",
+      match: (h) => h.includes("walmart.com"),
+      isProductPage: () =>
+        window.location.pathname.includes("/ip/") ||
+        /\/\d{5,}/.test(window.location.pathname),
+      getTitle: () =>
+        document.querySelector("[itemprop='name']")?.textContent?.trim()           ||
+        document.querySelector("h1[class*='prod-title']")?.textContent?.trim()     ||
+        document.querySelector("[class*='ProductTitle']")?.textContent?.trim()     ||
+        document.title,
+      getColor: () =>
+        document.querySelector("[class*='VariantSelector'] [aria-selected='true']")?.textContent?.trim() ||
+        document.querySelector("[class*='selected'][class*='variant'] span")?.textContent?.trim()        ||
+        null,
+      getBreadcrumb: () =>
+        document.querySelector("[class*='breadcrumb']")?.textContent || "",
+      getButtonAnchor: () =>
+        document.querySelector("[data-automation-id='add-to-cart']") ||
+        document.querySelector("[class*='add-to-cart-btn']")          ||
+        document.querySelector("[class*='AddToCartButton']"),
+      watchColorNode: () =>
+        document.querySelector("[class*='VariantSelector']") ||
+        document.querySelector("[class*='variant-list']"),
+      searchUrl: (q, budgetId) => {
+        const filters = {
+          "under-50": "&min_price=0&max_price=50",
+          "50-100":   "&min_price=50&max_price=100",
+          "100-200":  "&min_price=100&max_price=200",
+          "200-plus": "&min_price=200",
+          "no-limit": "",
+        };
+        return `https://www.walmart.com/search?q=${encodeURIComponent(q)}${filters[budgetId] || ""}`;
+      },
+    },
   ];
 
   const ADAPTER = ADAPTERS.find((a) => a.match(window.location.hostname));
