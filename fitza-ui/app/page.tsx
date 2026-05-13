@@ -26,7 +26,6 @@ type WeatherData = {
 type LocationData = {
   city: string
   country: string
-  lang: string
 }
 
 type OutfitScore = {
@@ -203,6 +202,7 @@ export default function Page() {
 
   const [weather, setWeather] = useState<WeatherData | null>(null)
   const [location, setLocation] = useState<LocationData | null>(null)
+  const [locationError, setLocationError] = useState<"denied" | "offline" | false>(false)
 
   const [entered, setEntered] = useState(false)
   const [cameraFailed, setCameraFailed] = useState(false)
@@ -405,8 +405,9 @@ export default function Page() {
     const offsetX = (displayWidth - renderedWidth) / 2
     const offsetY = (displayHeight - renderedHeight) / 2
 
-    const smoothBoxes = targets.map((target, index) => {
-      const prev = renderBoxes.current[index] || target
+    const prevByLabel = new Map(renderBoxes.current.map((b) => [b.label, b]))
+    const smoothBoxes = targets.map((target) => {
+      const prev = prevByLabel.get(target.label) || target
       return {
         ...target,
         x: lerp(prev.x, target.x, 0.12),
@@ -611,7 +612,7 @@ export default function Page() {
 
     poll()
     return () => { cancelled = true }
-  }, [entered, cameraMode])
+  }, [entered])
 
   useEffect(() => {
     if (!entered || apiStatus !== "ready") return
@@ -628,6 +629,7 @@ export default function Page() {
     return () => {
       cancelled = true
       window.clearTimeout(timer)
+      window.speechSynthesis?.cancel()
     }
   }, [entered, apiStatus, analyzeFrame])
 
@@ -643,9 +645,10 @@ export default function Page() {
     return () => cancelAnimationFrame(id)
   }, [drawDetections])
 
-  // Fetch geolocation then weather once when the user enters the camera view.
+  // Fetch geolocation then weather once the backend is confirmed ready.
   useEffect(() => {
-    if (!entered) return
+    if (!entered || apiStatus !== "ready") return
+    if (weather || location || locationError) return   // already fetched
     if (!navigator.geolocation) return
 
     navigator.geolocation.getCurrentPosition(
@@ -657,17 +660,17 @@ export default function Page() {
         fetch(`${API_BASE}/api/weather?lat=${lat}&lon=${lon}`, { cache: "no-store" })
           .then((r) => { if (!r.ok) throw new Error(`weather ${r.status}`); return r.json(); })
           .then((data: WeatherData) => setWeather(data))
-          .catch(() => {})
+          .catch(() => setLocationError("offline"))
 
         fetch(`${API_BASE}/api/location?lat=${lat}&lon=${lon}`, { cache: "no-store" })
           .then((r) => { if (!r.ok) throw new Error(`location ${r.status}`); return r.json(); })
           .then((data: LocationData) => setLocation(data))
-          .catch(() => {})
+          .catch(() => setLocationError("offline"))
       },
-      () => {},
+      () => { setLocationError("denied") },
       { timeout: 8000, enableHighAccuracy: false, maximumAge: 300000 },
     )
-  }, [entered])
+  }, [entered, apiStatus, weather, location, locationError])
 
   const syncActiveTab = useCallback(() => {
     const scroller = landingScrollerRef.current
@@ -1059,6 +1062,30 @@ export default function Page() {
               ? "Connecting to Fitza AI analyzer..."
               : analysisError || "Live analysis refreshes every few seconds."}
         </p>
+
+        {/* Compact weather + location row — mobile only */}
+        <div className="mt-3 flex flex-wrap gap-3 border-t border-white/10 pt-3 md:hidden">
+          {locationError === "denied" ? (
+            <span className="text-xs text-white/40">Location permission denied</span>
+          ) : locationError === "offline" ? (
+            <span className="text-xs text-white/40">Backend offline — start the server</span>
+          ) : (
+            <>
+              {location && (
+                <span className="text-xs text-white/70">
+                  {location.city}{location.country ? `, ${location.country}` : ""}
+                </span>
+              )}
+              {weather && weather.configured !== false && weather.temp !== null && (
+                <span className="text-xs text-sky-200">{weather.temp}° · {weather.description}</span>
+              )}
+              {!location && !weather && (
+                <span className="text-xs text-white/40">Locating…</span>
+              )}
+            </>
+          )}
+        </div>
+
         {cameraFailed && (
           <div className="mt-3 flex gap-2">
             <button
@@ -1143,8 +1170,8 @@ export default function Page() {
 
       {/* ── Corner widgets (desktop only) ─────────────────────────────── */}
       <div className="absolute right-4 top-4 hidden flex-col gap-2 md:flex md:right-6 md:top-6">
-        <LocationBox location={location} />
-        <WeatherBox weather={weather} />
+        <LocationBox location={location} error={locationError} />
+        <WeatherBox weather={weather} error={locationError} />
       </div>
     </main>
   )
@@ -1164,11 +1191,15 @@ function ScoreMeter({ label, value }: { label: string; value: number }) {
   )
 }
 
-function WeatherBox({ weather }: { weather: WeatherData | null }) {
+function WeatherBox({ weather, error }: { weather: WeatherData | null; error: "denied" | "offline" | false }) {
   return (
     <div className="w-36 rounded-lg border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
       <p className="mb-1 text-[10px] uppercase tracking-wide text-sky-300">Weather</p>
-      {!weather ? (
+      {error === "denied" ? (
+        <p className="text-xs text-white/40">Location denied</p>
+      ) : error === "offline" ? (
+        <p className="text-xs text-white/40">Backend offline</p>
+      ) : !weather ? (
         <p className="text-xs text-white/40">Locating…</p>
       ) : weather.configured === false ? (
         <p className="text-[10px] leading-5 text-white/40">
@@ -1199,11 +1230,15 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
   )
 }
 
-function LocationBox({ location }: { location: LocationData | null }) {
+function LocationBox({ location, error }: { location: LocationData | null; error: "denied" | "offline" | false }) {
   return (
     <div className="w-36 rounded-lg border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
       <p className="mb-1 text-[10px] uppercase tracking-wide text-sky-300">Location</p>
-      {!location ? (
+      {error === "denied" ? (
+        <p className="text-xs text-white/40">Permission denied</p>
+      ) : error === "offline" ? (
+        <p className="text-xs text-white/40">Backend offline</p>
+      ) : !location ? (
         <p className="text-xs text-white/40">Locating…</p>
       ) : (
         <>
