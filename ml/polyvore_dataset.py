@@ -34,6 +34,9 @@ from torch.utils.data import Dataset
 
 POLYVORE_ROOT = Path(os.getenv("POLYVORE_ROOT", Path(__file__).parent / "polyvore_outfits"))
 MODEL_PATH = Path(__file__).parent.parent / "item_compatibility_gnn.pth"
+# Set to the path of a fine-tuned CLIP model (saved by clip_finetune.py) to use
+# custom visual features instead of the default ViT-B/32 weights.
+CLIP_FINETUNED_PATH = os.getenv("CLIP_MODEL_PATH", "")
 
 # ── Disk-backed CLIP feature cache ────────────────────────────────────────────
 # CLIP is expensive (~0.1–1 s per image on CPU, ~0.01 s on GPU). Without
@@ -119,6 +122,10 @@ def load_clip():
         import clip  # openai-clip
         device = "cuda" if torch.cuda.is_available() else "cpu"
         _clip_model, _clip_preprocess = clip.load("ViT-B/32", device=device)
+        if CLIP_FINETUNED_PATH and Path(CLIP_FINETUNED_PATH).exists():
+            state = torch.load(CLIP_FINETUNED_PATH, map_location=device, weights_only=False)
+            _clip_model.load_state_dict(state)
+            print(f"[CLIP] Loaded fine-tuned weights from {CLIP_FINETUNED_PATH}")
         _clip_model.eval()
         return _clip_model, _clip_preprocess
     except ImportError:
@@ -189,27 +196,31 @@ class ItemCompatibilityGNN(nn.Module):
     INPUT_DIM = 525
     HIDDEN_DIM = 256
 
-    def __init__(self):
+    def __init__(self, hidden_dim: int = HIDDEN_DIM):
         super().__init__()
+        self.hidden_dim = hidden_dim
         # Project the mixed-scale 525-dim feature vector into a clean embedding
         # space before any message passing, so GCN layers get normalised input.
         self.input_proj = nn.Sequential(
-            nn.Linear(self.INPUT_DIM, self.HIDDEN_DIM),
-            nn.LayerNorm(self.HIDDEN_DIM),
+            nn.Linear(self.INPUT_DIM, hidden_dim),
+            nn.LayerNorm(hidden_dim),
             nn.ReLU(),
         )
-        self.gcn1 = _GCNLayer(self.HIDDEN_DIM, self.HIDDEN_DIM)
-        self.gcn2 = _GCNLayer(self.HIDDEN_DIM, self.HIDDEN_DIM)
-        self.gcn3 = _GCNLayer(self.HIDDEN_DIM, self.HIDDEN_DIM)
+        self.gcn1 = _GCNLayer(hidden_dim, hidden_dim)
+        self.gcn2 = _GCNLayer(hidden_dim, hidden_dim)
+        self.gcn3 = _GCNLayer(hidden_dim, hidden_dim)
         self.dropout = nn.Dropout(0.1)
-        self.attn = nn.Linear(self.HIDDEN_DIM, 1)
+        # Learned query vector for scaled dot-product attention readout.
+        # Outperforms a plain linear layer because attention scores are
+        # normalised by sqrt(d), preventing saturation with larger hidden dims.
+        self.attn_q = nn.Parameter(torch.randn(hidden_dim) * (hidden_dim ** -0.5))
         # No Sigmoid here — use BCEWithLogitsLoss during training for numerical
         # stability. Apply torch.sigmoid() explicitly at inference time.
         self.graph_head = nn.Sequential(
-            nn.Linear(self.HIDDEN_DIM, 128),
+            nn.Linear(hidden_dim, hidden_dim // 2),
             nn.ReLU(),
             nn.Dropout(0.15),
-            nn.Linear(128, 1),
+            nn.Linear(hidden_dim // 2, 1),
         )
 
     def forward(self, x: torch.Tensor, adj: torch.Tensor) -> torch.Tensor:
@@ -217,9 +228,11 @@ class ItemCompatibilityGNN(nn.Module):
         h = self.dropout(self.gcn1(h, adj))
         h = self.dropout(self.gcn2(h, adj) + h)   # residual
         h = self.dropout(self.gcn3(h, adj) + h)   # residual
-        attn_weights = torch.softmax(self.attn(h), dim=0)  # [N, 1]
-        graph_emb = (attn_weights * h).sum(dim=0)           # [HIDDEN_DIM]
-        return self.graph_head(graph_emb).squeeze(-1)        # raw logit
+        # Scaled dot-product attention: scores = (h · q) / sqrt(d)
+        scores = (h @ self.attn_q) / (self.hidden_dim ** 0.5)   # [N]
+        attn_weights = torch.softmax(scores, dim=0).unsqueeze(1)  # [N, 1]
+        graph_emb = (attn_weights * h).sum(dim=0)                  # [hidden_dim]
+        return self.graph_head(graph_emb).squeeze(-1)              # raw logit
 
 
 def build_adj(n: int) -> torch.Tensor:
@@ -247,7 +260,8 @@ def load_item_metadata() -> Dict[str, Dict]:
 def load_compatibility(split: str = "train") -> List[Tuple[int, str, List[str]]]:
     """Returns list of (label, set_id, [item_index_str, ...]) tuples.
 
-    File format per line:  <label> <set_id> <item_idx1> <item_idx2> ...
+    Actual file format per line:  <label> <set_id>_<idx1> <set_id>_<idx2> ...
+    All item refs on a line share the same set_id prefix.
     label=1 → compatible outfit,  label=0 → incompatible.
     """
     path = POLYVORE_ROOT / "nondisjoint" / f"compatibility_{split}.txt"
@@ -257,7 +271,12 @@ def load_compatibility(split: str = "train") -> List[Tuple[int, str, List[str]]]
             parts = line.strip().split()
             if len(parts) < 3:
                 continue
-            entries.append((int(parts[0]), parts[1], parts[2:]))
+            label     = int(parts[0])
+            item_refs = parts[1:]
+            # Each ref is "{set_id}_{item_index}" — split on last underscore
+            set_id      = item_refs[0].rsplit("_", 1)[0]
+            item_indices = [ref.rsplit("_", 1)[1] for ref in item_refs]
+            entries.append((label, set_id, item_indices))
     return entries
 
 
