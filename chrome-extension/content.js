@@ -1,6 +1,10 @@
 (function () {
   "use strict";
 
+  // Module-level state — resets on each product page load
+  let currentSuggestionIndex = 0;
+  let acceptedSuggestions    = []; // { label, url }
+
   // ── Site adapter ────────────────────────────────────────────────────────────
   // Each entry describes how to read product info and build search URLs for one
   // shopping site. Fitza picks the first adapter whose hostname matches.
@@ -214,6 +218,19 @@
     "beige","tan","cream","pink","purple","burgundy","ivory","champagne",
     "gold","silver","charcoal","camel","coral","teal","rose","mauve",
   ];
+  // Keywords that signal a casual (non-formal) item
+  const INFORMAL_KEYWORDS = [
+    "shorts", "short pant", "bermuda", "cargo short", "swim short", "board short",
+    "jeans", "denim", "ripped", "distressed",
+    "hoodie", "sweatshirt", "sweatpant", "jogger",
+    "tracksuit", "track pant",
+    "tank top", "crop top", "graphic tee", "t-shirt", "tee shirt",
+    "flip flop", "crocs", "slipper",
+    "sneaker", "trainers", "running shoe",
+    "yoga pant", "legging",
+    "baseball cap", "trucker hat", "beanie",
+  ];
+
   const COLOR_PAIRINGS = {
     black:    ["white","ivory","grey","navy","burgundy"],
     white:    ["navy","black","grey","camel","dusty rose"],
@@ -245,6 +262,10 @@
   function detectColor(text) {
     const lower = text.toLowerCase();
     return COLORS.find((c) => lower.includes(c)) || null;
+  }
+  function detectInformal(text) {
+    const lower = text.toLowerCase();
+    return INFORMAL_KEYWORDS.some((kw) => lower.includes(kw));
   }
   function complementaryColors(color) {
     return COLOR_PAIRINGS[color] || ["black","white","navy"];
@@ -628,6 +649,55 @@
         font-size:10px; color:rgba(255,255,255,.3);
         margin-top:-6px; margin-bottom:2px;
       }
+
+      /* ── Informal warning ── */
+      .fitza-informal-warn {
+        background:rgba(239,68,68,.1);
+        border-bottom:1px solid rgba(239,68,68,.25);
+        color:#fca5a5; font-size:12px; line-height:1.5;
+        padding:10px 20px;
+      }
+
+      /* ── Single-item card ── */
+      .fitza-single-item {
+        background:rgba(255,255,255,.04);
+        border:1px solid rgba(255,255,255,.07);
+        border-radius:12px; padding:16px 14px; margin-bottom:4px;
+        display:flex; align-items:flex-start; gap:12px;
+      }
+      .fitza-single-item .fitza-num {
+        width:28px; height:28px; font-size:12px; font-weight:700;
+        color:#fbbf24; background:rgba(251,191,36,.12);
+        border-radius:50%; display:flex; align-items:center;
+        justify-content:center; flex-shrink:0; margin-top:1px;
+      }
+      .fitza-single-item .fitza-name { font-size:15px; font-weight:700; }
+      .fitza-single-item .fitza-hint { font-size:12px; margin-top:4px; }
+
+      /* ── Fitza Cart (accepted items) ── */
+      .fitza-cart {
+        margin-top:14px;
+        background:rgba(56,189,248,.05);
+        border:1px solid rgba(56,189,248,.15);
+        border-radius:10px; padding:12px 14px;
+      }
+      .fitza-cart-title {
+        font-size:11px; font-weight:700; text-transform:uppercase;
+        letter-spacing:.6px; color:#38bdf8; margin:0 0 8px;
+      }
+      .fitza-cart-item {
+        display:flex; align-items:center; gap:7px;
+        font-size:12px; color:rgba(255,255,255,.6);
+        text-decoration:none; padding:5px 0;
+        border-bottom:1px solid rgba(255,255,255,.05);
+        transition:color .15s;
+      }
+      .fitza-cart-item:last-child { border-bottom:none; }
+      .fitza-cart-item:hover { color:#38bdf8; }
+      .fitza-cart-dot {
+        width:6px; height:6px; border-radius:50%;
+        background:#38bdf8; flex-shrink:0;
+      }
     `;
     document.head.appendChild(el);
   }
@@ -721,19 +791,22 @@
 
   function renderPanel(gender, budget, skin) {
     const { title, category, color } = getProductInfo();
-    const catalog  = FORMAL[gender] || FORMAL.men;
-    const items    = catalog[category] || catalog.default;
-    // If a skin tone is set, lead with its curated palette; otherwise use colour pairings.
-    const colors   = (skin && SKIN_TONE_PALETTES[skin]) || complementaryColors(color);
-    const done     = getDoneItems();
-    const missing  = getMissing(gender);
-    const checklist= OUTFIT_CHECKLIST[gender] || OUTFIT_CHECKLIST.men;
-    const doneCount= checklist.filter((c) => done[c]).length;
-    const pct      = Math.round((doneCount / checklist.length) * 100);
-    const summary  = outfitSummary(gender);
-    const catLabel = category === "default" ? "clothing item" : category;
+    const catalog     = FORMAL[gender] || FORMAL.men;
+    const items       = catalog[category] || catalog.default;
+    const colors      = (skin && SKIN_TONE_PALETTES[skin]) || complementaryColors(color);
+    const done        = getDoneItems();
+    const checklist   = OUTFIT_CHECKLIST[gender] || OUTFIT_CHECKLIST.men;
+    const doneCount   = checklist.filter((c) => done[c]).length;
+    const pct         = Math.round((doneCount / checklist.length) * 100);
     const budgetLabel = BUDGETS.find((b) => b.id === budget)?.label || "";
-    const isMen    = gender === "men";
+    const isMen       = gender === "men";
+    const isInformal  = detectInformal(title);
+
+    // Clamp index to valid range for this item set
+    const idx        = Math.min(currentSuggestionIndex, items.length - 1);
+    const item       = items[idx];
+    const matchColor = colors[idx] || null;
+    const url        = searchUrl(item.query, matchColor, budget);
 
     let panel = document.getElementById("fitza-panel");
     if (!panel) {
@@ -756,6 +829,11 @@
         </div>
       </div>
 
+      ${isInformal ? `
+      <div class="fitza-informal-warn">
+        ⚠️ <strong>Heads up:</strong> This item looks like casual wear — it may not suit a formal event.
+      </div>` : ""}
+
       ${doneCount > 0 ? `
       <div class="fitza-progress">
         <div class="fitza-progress-track">
@@ -767,43 +845,37 @@
       <div class="fitza-body">
         <span class="fitza-tag">Formal Outfit Match</span>
 
-        <p class="fitza-title">
-          ${summary
-            ? `You already have <strong>${summary}</strong>. Here is what to add next:`
-            : `You are looking at a <strong>${catLabel}</strong>${color ? ` in <strong>${color}</strong>` : ""}.`}
-        </p>
-        <p class="fitza-sub">
-          ${summary
-            ? "These pieces will complete your formal look."
-            : "Here are the pieces that go well with it for a complete formal look:"}
-        </p>
+        <p class="fitza-title">Complete your formal look${color ? ` — <strong>${color}</strong> item detected` : ""}</p>
+        <p class="fitza-sub">Suggestion ${idx + 1} of ${items.length} &nbsp;·&nbsp; Accept to search on ${ADAPTER.name}</p>
 
-        <div class="fitza-items">
-          ${items.map((s, i) => {
-            const matchColor = colors[i] || null;
-            const url = searchUrl(s.query, matchColor, budget);
-            return `
-              <a href="${url}" target="_blank" rel="noopener" class="fitza-item">
-                <span class="fitza-num">${i + 1}</span>
-                <span class="fitza-info">
-                  <span class="fitza-name">${s.label}</span>
-                  ${matchColor ? `<span class="fitza-hint">in ${matchColor}, goes well with ${color || "this item"}</span>` : ""}
-                </span>
-              </a>`;
-          }).join("")}
+        <div class="fitza-single-item">
+          <span class="fitza-num">${idx + 1}</span>
+          <div class="fitza-info">
+            <span class="fitza-name">${item.label}</span>
+            ${matchColor ? `<span class="fitza-hint">Try in ${matchColor} — pairs well with ${color || "this item"}</span>` : ""}
+          </div>
         </div>
 
         <div class="fitza-action-row">
           <button class="fitza-accept-btn" id="fitza-accept-btn">
-            ✓ Accept
+            🛒 Add to Cart
           </button>
-          <button class="fitza-decline-btn" id="fitza-decline-btn">
-            ✕ Decline
+          <button class="fitza-decline-btn" id="fitza-skip-btn">
+            → Skip
           </button>
         </div>
 
+        ${acceptedSuggestions.length > 0 ? `
+        <div class="fitza-cart">
+          <p class="fitza-cart-title">✓ Your Fitza Cart (${acceptedSuggestions.length})</p>
+          ${acceptedSuggestions.map((s) => `
+            <a href="${s.url}" target="_blank" rel="noopener" class="fitza-cart-item">
+              <span class="fitza-cart-dot"></span>${s.label}
+            </a>`).join("")}
+        </div>` : ""}
+
         <p class="fitza-note">
-          Suggestions are tailored for formal events. Budget: ${budgetLabel}. Click any item to search on Amazon.
+          Tailored for formal events · Budget: ${budgetLabel} · Accepting opens ${ADAPTER.name} in a new tab so you can add the item to your cart.
         </p>
       </div>`;
 
@@ -817,28 +889,55 @@
       localStorage.removeItem(K_GENDER);
       localStorage.removeItem(K_BUDGET);
       localStorage.removeItem(K_SKIN);
+      currentSuggestionIndex = 0;
+      acceptedSuggestions    = [];
       panel.classList.remove("fitza-open");
       panel.classList.add("fitza-close");
       setTimeout(showPanel, 320);
     });
 
     document.getElementById("fitza-accept-btn").addEventListener("click", () => {
-      markDone(category, color, title);
-      showConfirmed(panel, gender, category, color);
+      // Open the item's search page on the current platform in a new tab
+      window.open(url, "_blank", "noopener,noreferrer");
+      acceptedSuggestions.push({ label: item.label, url });
+      currentSuggestionIndex++;
+      if (currentSuggestionIndex >= items.length) {
+        markDone(category, color, title);
+        showConfirmed(panel, gender, category, color);
+      } else {
+        renderPanel(gender, budget, skin);
+      }
     });
 
-    document.getElementById("fitza-decline-btn").addEventListener("click", () => {
-      panel.classList.remove("fitza-open");
-      panel.classList.add("fitza-close");
+    document.getElementById("fitza-skip-btn").addEventListener("click", () => {
+      currentSuggestionIndex++;
+      if (currentSuggestionIndex >= items.length) {
+        // All suggestions reviewed — close or show confirmed if any were accepted
+        if (acceptedSuggestions.length > 0) {
+          markDone(category, color, title);
+          showConfirmed(panel, gender, category, color);
+        } else {
+          panel.classList.remove("fitza-open");
+          panel.classList.add("fitza-close");
+        }
+      } else {
+        renderPanel(gender, budget, skin);
+      }
     });
 
-    // ── Watch for colour selector changes (works on all supported sites) ──
-    const colorNode = ADAPTER.watchColorNode?.();
-    if (colorNode) {
-      new MutationObserver(() => {
-        const prefs2 = getPrefs();
-        if (prefs2.gender && prefs2.budget) renderPanel(prefs2.gender, prefs2.budget, prefs2.skin);
-      }).observe(colorNode, { childList: true, subtree: true, characterData: true });
+    // ── Watch for colour selector changes (set up once per panel instance) ──
+    if (!panel._colorObserverReady) {
+      panel._colorObserverReady = true;
+      const colorNode = ADAPTER.watchColorNode?.();
+      if (colorNode) {
+        new MutationObserver(() => {
+          const prefs2 = getPrefs();
+          if (prefs2.gender && prefs2.budget) {
+            currentSuggestionIndex = 0;
+            renderPanel(prefs2.gender, prefs2.budget, prefs2.skin);
+          }
+        }).observe(colorNode, { childList: true, subtree: true, characterData: true });
+      }
     }
 
     requestAnimationFrame(() => {
