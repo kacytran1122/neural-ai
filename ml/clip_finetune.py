@@ -60,7 +60,7 @@ class FashionPairsDataset(Dataset):
     items belong to the same compatible outfit and label=0 means they don't.
     """
 
-    def __init__(self, split: str = "train", neg_ratio: float = 1.0):
+    def __init__(self, split: str = "train", neg_ratio: float = 1.0, max_pairs: int = 0):
         images_dir = POLYVORE_ROOT / "images"
 
         outfits = load_outfits(split)
@@ -89,9 +89,13 @@ class FashionPairsDataset(Dataset):
                     pairs.append((ids[a], ids[b], 1))
             all_ids.extend(ids)
 
+        # Cap positives before building negatives so max_pairs is respected
+        rng = random.Random(42)
+        if max_pairs > 0 and len(pairs) > max_pairs // 2:
+            pairs = rng.sample(pairs, max_pairs // 2)
+
         unique_ids = list(set(all_ids))
         n_neg = int(len(pairs) * neg_ratio)
-        rng = random.Random(42)
         added = 0
         attempts = 0
         while added < n_neg and attempts < n_neg * 10:
@@ -171,6 +175,25 @@ def contrastive_loss(
     return (loss_pos + loss_neg).mean()
 
 
+# ── Collate (module-level so Windows multiprocessing can pickle it) ────────────
+
+class CollateFn:
+    """Applies CLIP preprocessing to image pairs and stacks into tensors.
+
+    Defined at module level (not inside finetune()) so it can be pickled
+    by Windows spawn-based multiprocessing workers.
+    """
+    def __init__(self, preprocess):
+        self.preprocess = preprocess
+
+    def __call__(self, batch):
+        imgs1, imgs2, labels = zip(*batch)
+        t1  = torch.stack([self.preprocess(i) for i in imgs1])
+        t2  = torch.stack([self.preprocess(i) for i in imgs2])
+        lbl = torch.tensor(labels, dtype=torch.float32)
+        return t1, t2, lbl
+
+
 # ── Training ───────────────────────────────────────────────────────────────────
 
 def finetune(args: argparse.Namespace) -> None:
@@ -186,18 +209,12 @@ def finetune(args: argparse.Namespace) -> None:
     clip_model, preprocess = clip.load("ViT-B/32", device=device)
     unfreeze_clip_blocks(clip_model, args.blocks)
 
-    def collate(batch):
-        imgs1, imgs2, labels = zip(*batch)
-        t1  = torch.stack([preprocess(i) for i in imgs1]).to(device)
-        t2  = torch.stack([preprocess(i) for i in imgs2]).to(device)
-        lbl = torch.tensor(labels, dtype=torch.float32).to(device)
-        return t1, t2, lbl
-
     print("\nBuilding pair dataset …")
-    ds = FashionPairsDataset(split="train", neg_ratio=args.neg_ratio)
+    ds = FashionPairsDataset(split="train", neg_ratio=args.neg_ratio, max_pairs=args.max_pairs)
     loader = DataLoader(
         ds, batch_size=args.batch_size, shuffle=True,
-        collate_fn=collate, num_workers=0,
+        collate_fn=CollateFn(preprocess), num_workers=2,
+        persistent_workers=True,
     )
     n_pos = sum(1 for _, _, lbl in ds.pairs if lbl == 1)
     n_neg = len(ds) - n_pos
@@ -219,6 +236,7 @@ def finetune(args: argparse.Namespace) -> None:
         total_loss, n = 0.0, 0
 
         for t1, t2, labels in loader:
+            t1, t2, labels = t1.to(device), t2.to(device), labels.to(device)
             optimiser.zero_grad()
             with torch.amp.autocast("cuda", enabled=use_amp):
                 emb1 = clip_model.encode_image(t1).float()
@@ -263,4 +281,6 @@ if __name__ == "__main__":
                         help="Contrastive temperature (default: 0.07)")
     parser.add_argument("--neg-ratio", type=float, default=1.0,
                         help="Negative pairs per positive (default: 1.0)")
+    parser.add_argument("--max-pairs", type=int,   default=100000,
+                        help="Max total pairs to train on per epoch (default: 100000)")
     finetune(parser.parse_args())
