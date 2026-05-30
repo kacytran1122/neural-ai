@@ -9,7 +9,7 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   } else if (!isProduct) {
     el.textContent = "Navigate to a product page to activate Fitza.";
   } else {
-    el.textContent = "✓ Product page detected — scroll to the cart area for the Fitza button.";
+    el.textContent = "✓ Product page detected - scroll to the cart area for the Fitza button.";
     el.classList.add("ok");
   }
 });
