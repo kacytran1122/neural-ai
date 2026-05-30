@@ -250,6 +250,32 @@ function callGeminiRecommend(payload) {
   });
 }
 
+// GET /api/geoip — server-side IP geolocation fallback (used when browser geolocation is blocked)
+// Calls ipapi.co from the backend's own IP, cached for 1 h to avoid rate limits.
+let geoipCache = null;
+let geoipCacheTime = 0;
+const GEOIP_TTL = 3_600_000;
+
+app.get("/api/geoip", async (req, res) => {
+  const now = Date.now();
+  if (geoipCache && now - geoipCacheTime < GEOIP_TTL) return res.json(geoipCache);
+  try {
+    const { status, body } = await httpsGet("https://ipapi.co/json/");
+    if (status !== 200 || body.error) return res.json({ lat: null, lon: null, city: "", country: "" });
+    const result = {
+      lat: body.latitude ?? null,
+      lon: body.longitude ?? null,
+      city: body.city ?? "",
+      country: body.country_name ?? "",
+    };
+    geoipCache = result;
+    geoipCacheTime = now;
+    res.json(result);
+  } catch {
+    res.json({ lat: null, lon: null, city: "", country: "" });
+  }
+});
+
 // POST /api/recommend — calls Gemini with outfit context; 503 if GEMINI_API_KEY not set
 app.post("/api/recommend", async (req, res) => {
   const { overall, colorHarmony, compatibility, verdict, detections, weather, location } = req.body || {};

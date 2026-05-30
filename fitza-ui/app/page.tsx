@@ -180,6 +180,7 @@ export default function Page() {
   const recommendationLockedUntilRef = useRef<number>(0)
   const weatherRef = useRef<WeatherData | null>(null)
   const locationRef = useRef<LocationData | null>(null)
+  const cropRatioRef = useRef(0.75)
   const scoringWindowRef = useRef<{
     startTime: number
     scores: number[]
@@ -205,6 +206,7 @@ export default function Page() {
   const [apiStatus, setApiStatus] = useState<"connecting" | "ready" | "error">("connecting")
   const [cameraMode, setCameraMode] = useState<CameraMode>("environment")
   const [isPhone, setIsPhone] = useState<boolean | null>(null)
+  const [cropRatio, setCropRatio] = useState(0.75)
 
   const [weather, setWeather] = useState<WeatherData | null>(null)
   const [location, setLocation] = useState<LocationData | null>(null)
@@ -238,9 +240,14 @@ export default function Page() {
     const srcH = video.videoHeight
 
     if (isLandscape) {
-      srcW = Math.round(video.videoHeight * 0.75)
-      srcX = Math.round((video.videoWidth - srcW) / 2)
-      cropOffsetRef.current = { srcX, srcY: 0 }
+      const ratio = cropRatioRef.current
+      if (ratio >= 0) {
+        srcW = Math.min(video.videoWidth, Math.round(video.videoHeight * ratio))
+        srcX = Math.round((video.videoWidth - srcW) / 2)
+        cropOffsetRef.current = { srcX, srcY: 0 }
+      } else {
+        cropOffsetRef.current = null
+      }
     } else {
       cropOffsetRef.current = null
     }
@@ -265,7 +272,8 @@ export default function Page() {
       setCropGuide(null)
       return
     }
-    if (video.videoWidth <= video.videoHeight) {
+    const ratio = cropRatioRef.current
+    if (video.videoWidth <= video.videoHeight || ratio < 0) {
       setCropGuide(null)
       return
     }
@@ -274,7 +282,7 @@ export default function Page() {
     const coverScale = Math.max(displayW / video.videoWidth, displayH / video.videoHeight)
     const renderedW = video.videoWidth * coverScale
     const offsetX = (displayW - renderedW) / 2
-    const cropSrcW = Math.round(video.videoHeight * 0.75)
+    const cropSrcW = Math.min(video.videoWidth, Math.round(video.videoHeight * ratio))
     const cropSrcX = (video.videoWidth - cropSrcW) / 2
     const cropScreenX = offsetX + cropSrcX * coverScale
     const cropScreenW = cropSrcW * coverScale
@@ -736,27 +744,34 @@ export default function Page() {
   }, [drawDetections])
 
   // Fetch geolocation then weather once when the user enters the camera view.
+  // Falls back to server-side IP geolocation when the browser blocks it (HTTP / permission denied).
   useEffect(() => {
     if (!entered) return
-    if (!navigator.geolocation) return
+
+    const fetchWeatherAndLocation = (lat: number, lon: number) => {
+      fetch(`${API_BASE}/api/weather?lat=${lat}&lon=${lon}`, { cache: "no-store" })
+        .then((r) => { if (!r.ok) throw new Error(); return r.json() })
+        .then((data: WeatherData) => { weatherRef.current = data; setWeather(data) })
+        .catch(() => {})
+
+      fetch(`${API_BASE}/api/location?lat=${lat}&lon=${lon}`, { cache: "no-store" })
+        .then((r) => { if (!r.ok) throw new Error(); return r.json() })
+        .then((data: LocationData) => { locationRef.current = data; setLocation(data) })
+        .catch(() => {})
+    }
+
+    const tryGeoip = () => {
+      fetch(`${API_BASE}/api/geoip`, { cache: "no-store" })
+        .then((r) => r.ok ? r.json() : null)
+        .then((data) => { if (data?.lat && data?.lon) fetchWeatherAndLocation(data.lat, data.lon) })
+        .catch(() => {})
+    }
+
+    if (!navigator.geolocation) { tryGeoip(); return }
 
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude
-        const lon = pos.coords.longitude
-
-        // Weather and location run in parallel — neither blocks the other.
-        fetch(`${API_BASE}/api/weather?lat=${lat}&lon=${lon}`, { cache: "no-store" })
-          .then((r) => { if (!r.ok) throw new Error(`weather ${r.status}`); return r.json(); })
-          .then((data: WeatherData) => { weatherRef.current = data; setWeather(data) })
-          .catch(() => {})
-
-        fetch(`${API_BASE}/api/location?lat=${lat}&lon=${lon}`, { cache: "no-store" })
-          .then((r) => { if (!r.ok) throw new Error(`location ${r.status}`); return r.json(); })
-          .then((data: LocationData) => { locationRef.current = data; setLocation(data) })
-          .catch(() => {})
-      },
-      () => {},
+      (pos) => fetchWeatherAndLocation(pos.coords.latitude, pos.coords.longitude),
+      () => tryGeoip(),
       { timeout: 8000, enableHighAccuracy: false, maximumAge: 300000 },
     )
   }, [entered])
@@ -1153,6 +1168,30 @@ export default function Page() {
               {mode.label}
             </button>
           ))}
+        </div>
+
+        <div className="mt-2">
+          <p className="mb-1 text-[10px] uppercase tracking-wide text-white/45">Crop zone</p>
+          <div className="grid grid-cols-3 gap-1 rounded-full bg-white/10 p-1">
+            {([
+              { label: "9∶16", ratio: 0.5625 },
+              { label: "3∶4",  ratio: 0.75   },
+              { label: "Full", ratio: -1      },
+            ] as const).map(({ label, ratio }) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => { cropRatioRef.current = ratio; setCropRatio(ratio); updateCropGuide() }}
+                className={`rounded-full px-2 py-1.5 text-xs font-semibold transition ${
+                  cropRatio === ratio
+                    ? "bg-sky-400 text-black"
+                    : "cursor-pointer text-white/70 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
