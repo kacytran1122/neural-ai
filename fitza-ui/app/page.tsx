@@ -434,13 +434,16 @@ export default function Page() {
       const result = (await response.json()) as AnalyzeResponse
       const boxes = result.personDetected ? normalizeDetections(result) : []
 
-      const clothingBoxes = boxes.filter(b => b.label !== "person")
-      if (clothingBoxes.length < 2) {
+      const SHIRT_LABELS = new Set(["top", "torso", "left_shoulder", "right_shoulder", "left_forearm", "right_forearm"])
+      const PANTS_LABELS = new Set(["bottom", "left_thigh", "right_thigh", "left_shin", "right_shin"])
+      const hasShirt = boxes.some(b => SHIRT_LABELS.has(b.label))
+      const hasPants = boxes.some(b => PANTS_LABELS.has(b.label))
+      if (!hasShirt || !hasPants) {
         applyAnalysisResult(
           {
             ...result,
-            score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: clothingBoxes.length === 1 ? "Show top and bottom" : result.score.verdict },
-            fitContext: clothingBoxes.length === 1 ? "Step back — show full outfit" : result.fitContext,
+            score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Show top and bottom" },
+            fitContext: hasShirt ? "Step back — need to see pants too" : "Position full outfit in frame",
           },
           boxes.filter(b => b.label === "person"),
         )

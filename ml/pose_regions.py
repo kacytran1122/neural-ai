@@ -218,20 +218,17 @@ def _clamp_box(box, iw, ih):
 #   box_type "group"   → AABB of all visible kps
 #   box_type "point"   → padded square around the single kp
 _PART_DEFS = [
-    ("head",           [0, 1, 2, 3, 4], "group",   "#a78bfa", False),
-    ("left_shoulder",  [5, 7],          "segment", "#38bdf8", True ),
-    ("right_shoulder", [6, 8],          "segment", "#38bdf8", True ),
-    ("left_forearm",   [7, 9],          "segment", "#60a5fa", True ),
-    ("right_forearm",  [8, 10],         "segment", "#60a5fa", True ),
-    ("left_hand",      [9],             "point",   "#93c5fd", False),
-    ("right_hand",     [10],            "point",   "#93c5fd", False),
-    ("torso",          [5, 6, 11, 12],  "group",   "#f97316", True ),
-    ("left_thigh",     [11, 13],        "segment", "#fb923c", True ),
-    ("right_thigh",    [12, 14],        "segment", "#fb923c", True ),
-    ("left_shin",      [13, 15],        "segment", "#fdba74", True ),
-    ("right_shin",     [14, 16],        "segment", "#fdba74", True ),
-    ("left_foot",      [15],            "point",   "#fef3c7", True ),
-    ("right_foot",     [16],            "point",   "#fef3c7", True ),
+    # Clothing only: shirt (shoulders → forearms) + torso + pants (thighs → shins)
+    # Head, hands, and feet are excluded — not clothing items.
+    ("left_shoulder",  [5, 7],          "segment", "#38bdf8", True),
+    ("right_shoulder", [6, 8],          "segment", "#38bdf8", True),
+    ("left_forearm",   [7, 9],          "segment", "#60a5fa", True),
+    ("right_forearm",  [8, 10],         "segment", "#60a5fa", True),
+    ("torso",          [5, 6, 11, 12],  "group",   "#f97316", True),
+    ("left_thigh",     [11, 13],        "segment", "#fb923c", True),
+    ("right_thigh",    [12, 14],        "segment", "#fb923c", True),
+    ("left_shin",      [13, 15],        "segment", "#fdba74", True),
+    ("right_shin",     [14, 16],        "segment", "#fdba74", True),
 ]
 
 
