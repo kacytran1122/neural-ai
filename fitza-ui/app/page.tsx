@@ -56,32 +56,32 @@ type AnalyzeResponse = {
 
 const RECOMMENDATION_BANK: Record<string, string[]> = {
   harmony_low: [
-    "Colour harmony is the piece to improve first. Repeat one visible colour from your top — echo it in your shoes, belt, or bag to pull the look together.",
+    "Colour harmony is the piece to improve first. Repeat one visible colour from your top. Echo it in your shoes, belt, or bag to pull the look together.",
     "Your palette is competing with itself. Anchor the outfit with one neutral (white, beige, or grey) and keep accent colours to two at most.",
-    "Try a tonal approach — different shades of the same hue instantly lift colour harmony without needing a full outfit change.",
+    "Try a tonal approach: different shades of the same hue instantly lift colour harmony without needing a full outfit change.",
     "The colours clash slightly. A classic fix: match your shoe colour to one item already in the outfit to create a visual loop.",
   ],
   compat_low: [
-    "Item compatibility is holding the look back. Keep silhouettes in the same family — if one piece is relaxed, soften the rest to match.",
-    "Your pieces are speaking different style languages. Pick one clear vibe — casual, smart-casual, or formal — and dress every item to it.",
-    "Proportions are slightly off. An oversized top pairs best with slim or tapered bottoms, and vice versa — try balancing the volumes.",
+    "Item compatibility is holding the look back. Keep silhouettes in the same family. If one piece is relaxed, soften the rest to match.",
+    "Your pieces are speaking different style languages. Pick one clear vibe, casual, smart-casual, or formal, and dress every item to it.",
+    "Proportions are slightly off. An oversized top pairs best with slim or tapered bottoms, and vice versa. Try balancing the volumes.",
     "Mixing too many textures at once can clash. Let one textured piece lead and keep everything else clean and simple around it.",
   ],
   both_low: [
     "Start with a clean base: one neutral top (white, grey, or navy) plus well-fitting dark jeans covers most contexts and scores well.",
     "Strip back to two pieces you know work together, then add a third only if it shares at least one colour or silhouette quality with the others.",
-    "When in doubt, go monochromatic — head-to-toe in one colour or close tones reads as intentional and scores high on both metrics.",
+    "When in doubt, go monochromatic. Head-to-toe in one colour or close tones reads as intentional and scores high on both metrics.",
   ],
   good: [
-    "Solid coordination. A single tonal accessory — bag, watch, or scarf — in a colour already in your outfit would tie it together further.",
+    "Solid coordination. A single tonal accessory, like a bag, watch, or scarf, in a colour already in your outfit would tie it together further.",
     "Good balance. To sharpen it, check proportions: a cropped top with high-waisted bottoms or a tucked shirt creates intentional structure.",
-    "Looking cohesive. The next lever is fit — even well-matched pieces fall flat when the sizing is a touch off.",
-    "Well put together. One finishing detail — a clean leather belt or minimal jewellery — often closes the gap between good and great.",
+    "Looking cohesive. The next lever is fit. Even well-matched pieces fall flat when the sizing is a touch off.",
+    "Well put together. One finishing detail, like a clean leather belt or minimal jewellery, often closes the gap between good and great.",
   ],
   strong: [
-    "Strong look overall. One detail — a belt, minimal jewellery, or clean shoes — often pushes a great outfit to memorable.",
+    "Strong look overall. One detail, like a belt, minimal jewellery, or clean shoes, often pushes a great outfit to memorable.",
     "Your colour harmony and compatibility are both in great shape. Texture contrast is the next move: try matte against a subtle sheen.",
-    "Excellent coordination. Wear it with confidence — that's the last piece the outfit needs.",
+    "Excellent coordination. Wear it with confidence. That's the last piece the outfit needs.",
     "This look scores well because every piece earns its place. Next time, try one unexpected accent colour to give it a signature edge.",
   ],
 }
@@ -103,6 +103,11 @@ function selectRecommendation(score: OutfitScore, seen: Set<string>): string | n
     available = [...pool]
   }
   return available[Math.floor(Math.random() * available.length)]
+}
+
+const CREDENTIALS: Record<string, string> = {
+  wearefitzaai: "wearefitzaai",
+  wearecustomers: "wearecustomers",
 }
 
 const tabs = ["home", "features", "impact", "about"] as const
@@ -218,8 +223,13 @@ export default function Page() {
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
   // const [showExtensionModal, setShowExtensionModal] = useState(false)
   // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
-  const [showComingSoon, setShowComingSoon] = useState(false)
+  const [showShoppingModal, setShowShoppingModal] = useState(false)
   const [showConsentModal, setShowConsentModal] = useState(false)
+
+  const [currentUser, setCurrentUser] = useState<string | null>(null)
+  const [loginUsername, setLoginUsername] = useState("")
+  const [loginPassword, setLoginPassword] = useState("")
+  const [loginError, setLoginError] = useState("")
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -443,7 +453,7 @@ export default function Page() {
           {
             ...result,
             score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Show top and bottom" },
-            fitContext: hasShirt ? "Step back — need to see pants too" : "Position full outfit in frame",
+            fitContext: hasShirt ? "Step back. Need to see pants too" : "Position full outfit in frame",
           },
           boxes.filter(b => b.label === "person"),
         )
@@ -453,7 +463,7 @@ export default function Page() {
     } catch {
       scoringGraceRef.current += 1
       if (scoringGraceRef.current < 4) {
-        setAnalysisError("Connection slow — retrying…")
+        setAnalysisError("Connection slow. Retrying…")
       } else {
         currentDetections.current = []
         renderBoxes.current = []
@@ -718,7 +728,7 @@ export default function Page() {
         setApiStatus("error")
         setAnalysisError(
           backendReachable
-            ? "ML model is still loading — this can take a few minutes on first run. Reload when ready."
+            ? "ML model is still loading. This can take a few minutes on first run. Reload when ready."
             : "Could not reach Fitza AI. Make sure the backend is running on port 3001."
         )
       }
@@ -818,6 +828,84 @@ export default function Page() {
   useEffect(() => {
     syncActiveTab()
   }, [syncActiveTab])
+
+  useEffect(() => {
+    const saved = localStorage.getItem("fitza_user")
+    if (saved && CREDENTIALS[saved]) setCurrentUser(saved)
+  }, [])
+
+  function handleLogin(e: React.FormEvent) {
+    e.preventDefault()
+    if (CREDENTIALS[loginUsername] === loginPassword) {
+      setCurrentUser(loginUsername)
+      localStorage.setItem("fitza_user", loginUsername)
+      setLoginError("")
+    } else {
+      setLoginError("Incorrect username or password.")
+    }
+  }
+
+  function handleLogout() {
+    setCurrentUser(null)
+    localStorage.removeItem("fitza_user")
+    setEntered(false)
+  }
+
+  if (!currentUser) {
+    return (
+      <div className="relative h-screen w-screen overflow-hidden text-white">
+        <video autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover">
+          <source src="/fashion.mp4" type="video/mp4" />
+        </video>
+        <div className="absolute inset-0 bg-black/65" />
+
+        <div className="relative z-10 flex h-full flex-col items-center justify-center px-4">
+          <p className="mb-8 text-2xl font-bold tracking-wide">FITZA AI</p>
+          <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0a0a0a]/90 p-8 shadow-2xl backdrop-blur-sm">
+            <h2 className="mb-1 text-lg font-bold">Sign in</h2>
+            <p className="mb-6 text-sm text-white/50">Enter your credentials to continue.</p>
+
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-white/50">Username</label>
+                <input
+                  type="text"
+                  value={loginUsername}
+                  onChange={(e) => setLoginUsername(e.target.value)}
+                  className="w-full rounded-lg border border-white/15 bg-white/5 px-4 py-3 text-sm text-white placeholder-white/30 outline-none focus:border-sky-400/50 focus:ring-1 focus:ring-sky-400/30"
+                  placeholder="Enter username"
+                  autoComplete="username"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-white/50">Password</label>
+                <input
+                  type="password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  className="w-full rounded-lg border border-white/15 bg-white/5 px-4 py-3 text-sm text-white placeholder-white/30 outline-none focus:border-sky-400/50 focus:ring-1 focus:ring-sky-400/30"
+                  placeholder="Enter password"
+                  autoComplete="current-password"
+                />
+              </div>
+
+              {loginError && (
+                <p className="text-sm text-red-400">{loginError}</p>
+              )}
+
+              <button
+                type="submit"
+                className="w-full rounded-full bg-sky-400 py-3 font-semibold text-black transition hover:bg-sky-300"
+              >
+                Sign In
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   if (!entered) {
     return (
@@ -955,6 +1043,12 @@ export default function Page() {
                 </button>
               ))}
             </div>
+            <button
+              onClick={handleLogout}
+              className="rounded-full border border-white/20 px-4 py-1.5 text-xs font-semibold text-white/60 transition hover:border-white/40 hover:text-white"
+            >
+              Sign Out
+            </button>
           </div>
         </div>
 
@@ -974,26 +1068,24 @@ export default function Page() {
               </p>
 
               <div className="relative flex flex-wrap gap-3">
+                {currentUser === "wearefitzaai" && (
+                  <button
+                    onClick={() => setShowConsentModal(true)}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
+                  >
+                    Try Fitza
+                  </button>
+                )}
                 <button
-                  onClick={() => setShowConsentModal(true)}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
-                >
-                  Try Fitza
-                </button>
-                <button
-                  onClick={() => {
-                    setShowComingSoon(true)
-                    setTimeout(() => setShowComingSoon(false), 3000)
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
+                  onClick={() => setShowShoppingModal(true)}
+                  className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-6 py-3 font-semibold transition ${
+                    currentUser === "wearecustomers"
+                      ? "bg-white text-black hover:bg-sky-100"
+                      : "border border-white/30 text-white hover:bg-white/10"
+                  }`}
                 >
                   Shopping with Fitza
                 </button>
-                {showComingSoon && (
-                  <div className="absolute -bottom-12 left-0 rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold text-sky-200 backdrop-blur-sm ring-1 ring-white/15">
-                    Coming Soon. Stay tuned!
-                  </div>
-                )}
               </div>
             </div>
           </div>
@@ -1082,6 +1174,58 @@ export default function Page() {
             </div>
           </div>
         </div>
+
+        {showShoppingModal && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm"
+            onClick={() => setShowShoppingModal(false)}
+          >
+            <div
+              className="relative flex w-full max-w-md flex-col rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                onClick={() => setShowShoppingModal(false)}
+                className="absolute right-5 top-5 text-white/40 transition hover:text-white"
+              >
+                ✕
+              </button>
+
+              <h2 className="mb-2 text-xl font-bold">Shopping with Fitza</h2>
+              <p className="mb-6 text-sm leading-6 text-white/60">
+                Get instant outfit match suggestions while you browse Amazon. The Fitza extension finds pieces that complement what you are already viewing.
+              </p>
+
+              <ol className="mb-8 space-y-5">
+                {[
+                  ["Install the extension", "Add Fitza to Chrome from the Web Store in one click. No sign-in required."],
+                  ["Browse Amazon clothing", "Open any clothing product page on Amazon as you normally would."],
+                  ["Click the Fitza button", "A button appears near the Add to Cart area. Click it to open the outfit panel."],
+                  ["Add items to your Amazon cart", "Accept a suggestion and Fitza opens Amazon search so you can add the item directly to your cart."],
+                ] .map(([step, desc], i) => (
+                  <li key={step} className="flex gap-4">
+                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-300">
+                      {i + 1}
+                    </span>
+                    <span className="text-sm leading-6 text-white/80">
+                      <strong className="block text-white">{step}</strong>
+                      {desc}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+
+              <a
+                href="https://chromewebstore.google.com/detail/fitza-outfit-match/dkdkfhgdkgkcfhapbfonfleliapleboc?pli=1"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block rounded-full bg-sky-400 px-6 py-3 text-center font-semibold text-black transition hover:bg-sky-300"
+              >
+                Add Fitza to Chrome
+              </a>
+            </div>
+          </div>
+        )}
 
         {showConsentModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
@@ -1216,7 +1360,7 @@ export default function Page() {
               : score.overall > 0
                 ? "Full outfit detected"
                 : score.verdict === "Top only visible"
-                  ? "Top only — step back"
+                  ? "Top only. Step back"
                   : detections.length
                     ? "Person detected"
                     : score.verdict === "One person at a time"
@@ -1373,9 +1517,9 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
               {weather.temp !== null ? `${weather.temp}°` : "--"}
             </span>
           </div>
-          <p className="mt-1 truncate text-[11px] capitalize text-white/65">{weather.description || "—"}</p>
+          <p className="mt-1 truncate text-[11px] capitalize text-white/65">{weather.description || ""}</p>
           <p className="mt-0.5 text-[11px] text-sky-200">
-            🌧 {weather.rainPercent !== null ? `${weather.rainPercent}% rain` : "—"}
+            🌧 {weather.rainPercent !== null ? `${weather.rainPercent}% rain` : "n/a"}
           </p>
         </>
       )}

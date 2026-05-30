@@ -347,7 +347,7 @@
       bottom: [
         { label: "Silk Evening Blouse",         query: "women formal silk blouse evening event"           },
         { label: "Tailored Evening Blazer",     query: "women tailored blazer formal evening event"       },
-        { label: "Pointed-Toe Court Heels",     query: "women pointed toe court heels formal event"       },
+        { label: "Pointed Toe Court Heels",      query: "women pointed toe court heels formal event"       },
         { label: "Satin Evening Clutch",        query: "women satin evening clutch bag formal event"      },
         { label: "Pearl Drop Earrings",         query: "women pearl drop earrings formal event"           },
         { label: "Silk Evening Sash",           query: "women formal silk sash belt evening event"        },
@@ -375,7 +375,7 @@
         { label: "Pearl and Crystal Jewelry Set", query: "women pearl crystal jewelry set formal event"   },
       ],
       default: [
-        { label: "Floor-Length Evening Gown",   query: "women formal floor length evening gown event"     },
+        { label: "Floor Length Evening Gown",    query: "women formal floor length evening gown event"     },
         { label: "Crystal Embellished Heels",   query: "women crystal embellished heels formal evening event" },
         { label: "Satin Evening Clutch",        query: "women satin evening clutch bag formal event"      },
         { label: "Pearl Necklace",              query: "women pearl necklace formal event"                },
@@ -518,7 +518,7 @@
       }
       .fitza-accept-btn {
         padding:12px 16px;
-        background:linear-gradient(135deg,#16a34a,#22c55e);
+        background:linear-gradient(135deg,#1d4ed8,#3b82f6);
         color:#fff; font-size:13px; font-weight:700; letter-spacing:.4px;
         border:none; border-radius:10px; cursor:pointer;
         display:flex; align-items:center; justify-content:center; gap:6px;
@@ -575,8 +575,8 @@
       /* ── Fitza inject button ── */
       #fitza-btn {
         width:100%; margin-top:10px; padding:11px 16px;
-        background:linear-gradient(135deg,#b45309,#f59e0b);
-        color:#000; font-size:13px; font-weight:700; letter-spacing:.3px;
+        background:linear-gradient(135deg,#1d4ed8,#3b82f6);
+        color:#fff; font-size:13px; font-weight:700; letter-spacing:.3px;
         border:none; border-radius:8px; cursor:pointer;
         display:flex; align-items:center; justify-content:center; gap:8px;
         transition:opacity .15s;
@@ -613,8 +613,8 @@
       .fitza-budget-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
       .fitza-modal-confirm {
         width:100%; margin-top:6px; padding:12px;
-        background:linear-gradient(135deg,#b45309,#f59e0b);
-        color:#000; font-size:14px; font-weight:700;
+        background:linear-gradient(135deg,#1d4ed8,#3b82f6);
+        color:#fff; font-size:14px; font-weight:700;
         border:none; border-radius:10px; cursor:pointer; transition:opacity .15s;
       }
       .fitza-modal-confirm:hover { opacity:.88; }
@@ -831,7 +831,7 @@
 
       ${isInformal ? `
       <div class="fitza-informal-warn">
-        ⚠️ <strong>Heads up:</strong> This item looks like casual wear — it may not suit a formal event.
+        ⚠️ <strong>Heads up:</strong> This item looks like casual wear. It may not suit a formal event.
       </div>` : ""}
 
       ${doneCount > 0 ? `
@@ -845,14 +845,14 @@
       <div class="fitza-body">
         <span class="fitza-tag">Formal Outfit Match</span>
 
-        <p class="fitza-title">Complete your formal look${color ? ` - <strong>${color}</strong> item detected` : ""}</p>
+        <p class="fitza-title">Complete your formal look${color ? `: <strong>${color}</strong> item detected` : ""}</p>
         <p class="fitza-sub">Suggestion ${idx + 1} of ${items.length} &nbsp;·&nbsp; Accept to search on ${ADAPTER.name}</p>
 
         <div class="fitza-single-item">
           <span class="fitza-num">${idx + 1}</span>
           <div class="fitza-info">
             <span class="fitza-name">${item.label}</span>
-            ${matchColor ? `<span class="fitza-hint">Try in ${matchColor} — pairs well with ${color || "this item"}</span>` : ""}
+            ${matchColor ? `<span class="fitza-hint">Try in ${matchColor}, pairs well with ${color || "this item"}</span>` : ""}
           </div>
         </div>
 
@@ -864,15 +864,6 @@
             → Skip
           </button>
         </div>
-
-        ${acceptedSuggestions.length > 0 ? `
-        <div class="fitza-cart">
-          <p class="fitza-cart-title">✓ Your Fitza Cart (${acceptedSuggestions.length})</p>
-          ${acceptedSuggestions.map((s) => `
-            <a href="${s.url}" target="_blank" rel="noopener" class="fitza-cart-item">
-              <span class="fitza-cart-dot"></span>${s.label}
-            </a>`).join("")}
-        </div>` : ""}
 
         <p class="fitza-note">
           Tailored for formal events · Budget: ${budgetLabel} · Accepting opens ${ADAPTER.name} in a new tab so you can add the item to your cart.
