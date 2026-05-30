@@ -33,6 +33,11 @@ def analyze_route():
 if __name__ == "__main__":
     print("Loading ML models...", flush=True)
     load_yolo_model()
+    try:
+        from pose_regions import load_pose_model
+        load_pose_model()
+    except Exception:
+        pass
     print("Models ready.", flush=True)
     port = int(os.environ.get("ML_PORT", "5001"))
     app.run(host="127.0.0.1", port=port, threaded=True)

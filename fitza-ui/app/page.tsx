@@ -455,25 +455,29 @@ export default function Page() {
       if (scoringGraceRef.current < 4) {
         setAnalysisError("Connection slow — retrying…")
       } else {
-        currentDetections.current = []
-        renderBoxes.current = []
-        analysisImageSize.current = null
-        displayedScore.current = null
-        scoreOverallRef.current = 0
-        scoringWindowRef.current = null
-        scoringGraceRef.current = 0
-        setIsScoring(false)
-        setScoringProgress(0)
-        window.speechSynthesis?.cancel()
-        setDetections([])
-        setScore({
-          overall: 0,
-          colorHarmony: 0,
-          compatibility: 0,
-          verdict: "Waiting for full outfit",
-        })
-        setShowRecommendation(false)
-        setFitContext("Position full outfit in frame")
+        // On the 4th failure, clear display state once and stay in warming-up.
+        // Do NOT reset the counter — resetting to 0 causes an infinite cycle
+        // between "connection slow" and "warming up" when failures are sustained.
+        if (scoringGraceRef.current === 4) {
+          currentDetections.current = []
+          renderBoxes.current = []
+          analysisImageSize.current = null
+          displayedScore.current = null
+          scoreOverallRef.current = 0
+          scoringWindowRef.current = null
+          setIsScoring(false)
+          setScoringProgress(0)
+          window.speechSynthesis?.cancel()
+          setDetections([])
+          setScore({
+            overall: 0,
+            colorHarmony: 0,
+            compatibility: 0,
+            verdict: "Waiting for full outfit",
+          })
+          setShowRecommendation(false)
+          setFitContext("Position full outfit in frame")
+        }
         setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
       }
     } finally {
