@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Fitza - Outfit Match",
   "version": "1.1.0",
-  "description": "Fitza suggests formal outfit pieces that match what you are buying on Amazon, Walmart, SHEIN and Temu.",
+  "description": "Fitza suggests formal event outfit pieces to complete your look while shopping Amazon, SHEIN, Temu, and Walmart.",
   "icons": {
     "16":  "icons/icon16.png",
     "48":  "icons/icon48.png",
