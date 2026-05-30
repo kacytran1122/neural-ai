@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Fitza — Outfit Match",
-  "version": "1.0.0",
-  "description": "Shop smarter on E-commerce platform. Fitza instantly suggests colour-matched outfit pieces that complete any look you're buying.",
+  "version": "1.2.0",
+  "description": "Shop smarter on Amazon, SHEIN, Temu & Walmart. Fitza instantly suggests colour-matched outfit pieces that complete any look you're buying.",
   "icons": {
     "16":  "icons/icon16.png",
     "48":  "icons/icon48.png",
@@ -17,7 +17,8 @@
     "https://www.shein.com/*",
     "https://us.shein.com/*",
     "https://www.shein.co.uk/*",
-    "https://www.temu.com/*"
+    "https://www.temu.com/*",
+    "https://www.walmart.com/*"
   ],
   "content_scripts": [
     {
@@ -29,7 +30,8 @@
         "https://www.shein.com/*",
         "https://us.shein.com/*",
         "https://www.shein.co.uk/*",
-        "https://www.temu.com/*"
+        "https://www.temu.com/*",
+        "https://www.walmart.com/*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"

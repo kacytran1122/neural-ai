@@ -2,9 +2,6 @@
   "use strict";
 
   // ── Site adapter ────────────────────────────────────────────────────────────
-  // Each entry describes how to read product info and build search URLs for one
-  // shopping site. Fitza picks the first adapter whose hostname matches.
-
   const ADAPTERS = [
     {
       name: "Amazon",
@@ -105,12 +102,47 @@
         return `https://www.temu.com/search_result.html?search_key=${encodeURIComponent(q)}${filters[budgetId] || ""}`;
       },
     },
+    {
+      name: "Walmart",
+      match: (h) => h.includes("walmart.com"),
+      isProductPage: () =>
+        window.location.pathname.includes("/ip/") ||
+        /\/\d{5,}/.test(window.location.pathname),
+      getTitle: () =>
+        document.querySelector("[itemprop='name']")?.textContent?.trim()           ||
+        document.querySelector("h1[class*='prod-title']")?.textContent?.trim()     ||
+        document.querySelector("[class*='ProductTitle']")?.textContent?.trim()     ||
+        document.title,
+      getColor: () =>
+        document.querySelector("[class*='VariantSelector'] [aria-selected='true']")?.textContent?.trim() ||
+        document.querySelector("[class*='selected'][class*='variant'] span")?.textContent?.trim()        ||
+        null,
+      getBreadcrumb: () =>
+        document.querySelector("[class*='breadcrumb']")?.textContent || "",
+      getButtonAnchor: () =>
+        document.querySelector("[data-automation-id='add-to-cart']") ||
+        document.querySelector("[class*='add-to-cart-btn']")          ||
+        document.querySelector("[class*='AddToCartButton']"),
+      watchColorNode: () =>
+        document.querySelector("[class*='VariantSelector']") ||
+        document.querySelector("[class*='variant-list']"),
+      searchUrl: (q, budgetId) => {
+        const filters = {
+          "under-50": "&min_price=0&max_price=50",
+          "50-100":   "&min_price=50&max_price=100",
+          "100-200":  "&min_price=100&max_price=200",
+          "200-plus": "&min_price=200",
+          "no-limit": "",
+        };
+        return `https://www.walmart.com/search?q=${encodeURIComponent(q)}${filters[budgetId] || ""}`;
+      },
+    },
   ];
 
   const ADAPTER = ADAPTERS.find((a) => a.match(window.location.hostname));
   if (!ADAPTER || !ADAPTER.isProductPage()) return;
 
-  // ── Preference storage (prefixed to avoid collision with page localStorage) ─
+  // ── Preference storage ───────────────────────────────────────────────────────
   const K_GENDER  = "fitza_v1_gender";
   const K_BUDGET  = "fitza_v1_budget";
   const K_SKIN    = "fitza_v1_skin";
@@ -137,8 +169,6 @@
     { id: "tan",    label: "Tan",    hex: "#8E5B2F" },
     { id: "deep",   label: "Deep",   hex: "#4B2716" },
   ];
-
-  // Preferred pairing colors per skin tone — leads the suggestion hints.
   const SKIN_TONE_PALETTES = {
     fair:   ["ivory", "navy", "lavender", "sage", "champagne", "dusty rose"],
     light:  ["camel", "navy", "blush", "olive", "warm white", "coral"],
@@ -146,6 +176,7 @@
     tan:    ["gold", "burgundy", "emerald", "deep teal", "ivory", "navy"],
     deep:   ["white", "cobalt", "gold", "bright coral", "fuchsia", "ivory"],
   };
+
   function getSession() {
     try { return JSON.parse(sessionStorage.getItem(K_SESSION) || "null") || {}; }
     catch { return {}; }
@@ -330,8 +361,6 @@
   };
 
   // ── Outfit completion tracker ───────────────────────────────────────────────
-  // Men need: top, bottom, outerwear, shoes
-  // Women need: dress (or top+bottom), shoes
   const OUTFIT_CHECKLIST = {
     men:   ["top", "bottom", "outerwear", "shoes"],
     women: ["dress", "shoes"],
@@ -347,9 +376,8 @@
   }
 
   function getMissing(gender) {
-    const done   = getDoneItems();
-    const list   = OUTFIT_CHECKLIST[gender] || OUTFIT_CHECKLIST.men;
-    // Women: dress OR (top+bottom) counts as base
+    const done = getDoneItems();
+    const list = OUTFIT_CHECKLIST[gender] || OUTFIT_CHECKLIST.men;
     if (gender === "women" && (done.top && done.bottom)) {
       return list.filter((c) => c !== "dress" && !done[c]);
     }
@@ -363,6 +391,24 @@
     return entries.map(([cat, d]) => `${d.color ? d.color + " " : ""}${cat}`).join(", ");
   }
 
+  // ── Toast notification ──────────────────────────────────────────────────────
+  function showToast(msg) {
+    let toast = document.getElementById("fitza-toast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "fitza-toast";
+      document.body.appendChild(toast);
+    }
+    toast.textContent = msg;
+    toast.classList.remove("fitza-toast-hide");
+    toast.classList.add("fitza-toast-show");
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => {
+      toast.classList.remove("fitza-toast-show");
+      toast.classList.add("fitza-toast-hide");
+    }, 2800);
+  }
+
   // ── CSS ─────────────────────────────────────────────────────────────────────
   function injectStyles() {
     if (document.getElementById("fitza-styles")) return;
@@ -372,11 +418,11 @@
       /* ── Panel ── */
       #fitza-panel {
         position:fixed; top:0; right:0; width:340px; height:100vh;
-        background:#0a0a0a; color:#fff;
+        background:#050f14; color:#fff;
         font-family:Arial,Helvetica,sans-serif; font-size:14px;
         z-index:2147483647;
-        box-shadow:-6px 0 32px rgba(0,0,0,.65);
-        border-left:1px solid rgba(255,255,255,.1);
+        box-shadow:-6px 0 32px rgba(0,0,0,.7);
+        border-left:1px solid rgba(34,211,238,.15);
         transform:translateX(100%);
         transition:transform .3s cubic-bezier(.4,0,.2,1);
         overflow-y:auto; display:flex; flex-direction:column;
@@ -386,29 +432,29 @@
 
       .fitza-head {
         display:flex; align-items:center; justify-content:space-between;
-        padding:16px 20px; background:#111;
-        border-bottom:1px solid rgba(255,255,255,.08);
+        padding:16px 20px; background:#071820;
+        border-bottom:1px solid rgba(34,211,238,.12);
         position:sticky; top:0; z-index:1;
       }
       .fitza-head-left { display:flex; flex-direction:column; gap:2px; }
-      .fitza-logo { font-size:14px; font-weight:700; letter-spacing:1.5px; color:#38bdf8; }
+      .fitza-logo { font-size:14px; font-weight:700; letter-spacing:1.5px; color:#22d3ee; }
       .fitza-event-badge {
         font-size:10px; font-weight:600; text-transform:uppercase;
-        letter-spacing:.8px; color:#fbbf24;
+        letter-spacing:.8px; color:#67e8f9;
       }
       .fitza-head-actions { display:flex; align-items:center; gap:8px; }
       .fitza-prefs-btn {
-        background:none; border:1px solid rgba(255,255,255,.15);
+        background:none; border:1px solid rgba(34,211,238,.2);
         color:rgba(255,255,255,.5); font-size:11px; cursor:pointer;
         padding:3px 8px; border-radius:4px; transition:all .15s;
       }
-      .fitza-prefs-btn:hover { color:#fff; border-color:rgba(255,255,255,.4); }
+      .fitza-prefs-btn:hover { color:#22d3ee; border-color:rgba(34,211,238,.5); }
       .fitza-x {
         background:none; border:none; color:rgba(255,255,255,.4);
         font-size:18px; cursor:pointer; padding:4px 6px;
         border-radius:4px; transition:color .15s; line-height:1;
       }
-      .fitza-x:hover { color:#fff; }
+      .fitza-x:hover { color:#22d3ee; }
 
       /* ── Progress bar ── */
       .fitza-progress {
@@ -418,68 +464,80 @@
       .fitza-progress-track {
         flex:1; height:4px; background:rgba(255,255,255,.1); border-radius:2px; overflow:hidden;
       }
-      .fitza-progress-fill { height:100%; background:#38bdf8; border-radius:2px; transition:width .4s; }
-      .fitza-progress-label { font-size:10px; color:rgba(255,255,255,.4); white-space:nowrap; }
+      .fitza-progress-fill { height:100%; background:#22d3ee; border-radius:2px; transition:width .4s; }
+      .fitza-progress-label { font-size:10px; color:rgba(34,211,238,.6); white-space:nowrap; }
 
       /* ── Body ── */
       .fitza-body { padding:18px 20px; flex:1; }
       .fitza-tag {
         display:inline-block; font-size:10px; font-weight:700;
         text-transform:uppercase; letter-spacing:.8px;
-        color:#fbbf24; background:rgba(251,191,36,.1);
-        border:1px solid rgba(251,191,36,.25);
+        color:#22d3ee; background:rgba(34,211,238,.1);
+        border:1px solid rgba(34,211,238,.3);
         border-radius:99px; padding:3px 10px; margin-bottom:12px;
       }
       .fitza-title { font-size:14px; font-weight:600; color:#fff; margin-bottom:3px; }
       .fitza-sub   { font-size:12px; color:rgba(255,255,255,.5); margin-bottom:16px; line-height:1.5; }
 
       /* ── Item list ── */
-      .fitza-items { display:flex; flex-direction:column; gap:9px; }
+      .fitza-items { display:flex; flex-direction:column; gap:10px; }
       .fitza-item {
-        display:flex; align-items:center; gap:11px;
-        padding:11px 13px;
-        background:rgba(255,255,255,.04);
-        border:1px solid rgba(255,255,255,.07);
-        border-radius:10px;
-        text-decoration:none; color:inherit;
+        padding:12px 13px;
+        background:rgba(34,211,238,.04);
+        border:1px solid rgba(34,211,238,.1);
+        border-radius:12px;
         transition:background .15s, border-color .15s;
       }
-      .fitza-item:hover { background:rgba(251,191,36,.08); border-color:rgba(251,191,36,.35); }
+      .fitza-item:hover { background:rgba(34,211,238,.09); border-color:rgba(34,211,238,.3); }
+      .fitza-item.fitza-item-accepted {
+        background:rgba(34,211,238,.08);
+        border-color:rgba(34,211,238,.45);
+        opacity:.75;
+      }
+      .fitza-item-top {
+        display:flex; align-items:center; gap:11px; margin-bottom:10px;
+      }
       .fitza-num {
-        font-size:11px; font-weight:700; color:#fbbf24;
+        font-size:11px; font-weight:700; color:#22d3ee;
         min-width:22px; height:22px;
         display:flex; align-items:center; justify-content:center;
-        background:rgba(251,191,36,.12); border-radius:50%; flex-shrink:0;
+        background:rgba(34,211,238,.12); border-radius:50%; flex-shrink:0;
       }
       .fitza-info  { flex:1; min-width:0; }
       .fitza-name  { font-size:13px; font-weight:600; color:#fff; }
-      .fitza-hint  { font-size:11px; color:#fbbf24; margin-top:2px; opacity:.85; }
-      .fitza-arr   { color:rgba(255,255,255,.2); font-size:14px; flex-shrink:0; }
+      .fitza-hint  { font-size:11px; color:#67e8f9; margin-top:2px; opacity:.85; }
 
-      /* ── Accept / Decline buttons ── */
-      .fitza-action-row {
-        display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:16px;
+      /* ── Per-item action row ── */
+      .fitza-item-actions {
+        display:grid; grid-template-columns:1fr auto; gap:8px;
       }
-      .fitza-accept-btn {
-        padding:12px 16px;
-        background:linear-gradient(135deg,#16a34a,#22c55e);
-        color:#fff; font-size:13px; font-weight:700; letter-spacing:.4px;
-        border:none; border-radius:10px; cursor:pointer;
-        display:flex; align-items:center; justify-content:center; gap:6px;
-        transition:opacity .15s;
+      .fitza-shop-link {
+        display:flex; align-items:center; justify-content:center; gap:5px;
+        padding:8px 10px;
+        background:rgba(34,211,238,.08);
+        border:1px solid rgba(34,211,238,.2);
+        border-radius:8px;
+        color:#67e8f9; font-size:12px; font-weight:600;
+        text-decoration:none;
+        transition:background .15s, border-color .15s;
       }
-      .fitza-accept-btn:hover { opacity:.88; }
-      .fitza-decline-btn {
-        padding:12px 16px;
-        background:transparent;
-        color:rgba(255,255,255,.55); font-size:13px; font-weight:600;
-        border:1px solid rgba(255,255,255,.15); border-radius:10px; cursor:pointer;
-        display:flex; align-items:center; justify-content:center; gap:6px;
-        transition:all .15s;
+      .fitza-shop-link:hover { background:rgba(34,211,238,.16); border-color:rgba(34,211,238,.45); color:#22d3ee; }
+      .fitza-item-accept {
+        display:flex; align-items:center; justify-content:center; gap:5px;
+        padding:8px 14px;
+        background:linear-gradient(135deg,#0891b2,#22d3ee);
+        color:#000; font-size:12px; font-weight:700; letter-spacing:.3px;
+        border:none; border-radius:8px; cursor:pointer;
+        transition:opacity .15s, transform .1s;
+        white-space:nowrap;
       }
-      .fitza-decline-btn:hover {
-        color:#fff; border-color:rgba(255,255,255,.4);
-        background:rgba(255,255,255,.06);
+      .fitza-item-accept:hover { opacity:.88; transform:scale(1.02); }
+      .fitza-item-accept:active { transform:scale(.97); }
+      .fitza-item-accept.fitza-accepted-state {
+        background:rgba(34,211,238,.15);
+        color:#22d3ee; cursor:default;
+        border:1px solid rgba(34,211,238,.3);
+        transform:none !important;
       }
 
       /* ── Done confirmation ── */
@@ -489,7 +547,7 @@
       }
       .fitza-check-icon {
         width:52px; height:52px; border-radius:50%;
-        background:rgba(34,197,94,.15); border:2px solid #22c55e;
+        background:rgba(34,211,238,.12); border:2px solid #22d3ee;
         display:flex; align-items:center; justify-content:center;
         font-size:24px;
       }
@@ -497,7 +555,7 @@
       .fitza-confirmed p  { font-size:12px; color:rgba(255,255,255,.5); margin:0; line-height:1.5; }
       .fitza-missing {
         width:100%; margin-top:4px;
-        background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08);
+        background:rgba(34,211,238,.05); border:1px solid rgba(34,211,238,.15);
         border-radius:10px; padding:12px 14px;
       }
       .fitza-missing p { font-size:11px; color:rgba(255,255,255,.5); margin:0 0 8px; }
@@ -505,21 +563,21 @@
       .fitza-missing-chip {
         font-size:11px; font-weight:600; text-transform:capitalize;
         padding:3px 10px; border-radius:99px;
-        background:rgba(251,191,36,.1); border:1px solid rgba(251,191,36,.25);
-        color:#fbbf24;
+        background:rgba(34,211,238,.1); border:1px solid rgba(34,211,238,.25);
+        color:#22d3ee;
       }
 
       /* ── Footer note ── */
       .fitza-note {
         font-size:10px; color:rgba(255,255,255,.25);
         margin-top:18px; line-height:1.6;
-        padding-top:14px; border-top:1px solid rgba(255,255,255,.05);
+        padding-top:14px; border-top:1px solid rgba(34,211,238,.08);
       }
 
       /* ── Fitza inject button ── */
       #fitza-btn {
         width:100%; margin-top:10px; padding:11px 16px;
-        background:linear-gradient(135deg,#b45309,#f59e0b);
+        background:linear-gradient(135deg,#0891b2,#22d3ee);
         color:#000; font-size:13px; font-weight:700; letter-spacing:.3px;
         border:none; border-radius:8px; cursor:pointer;
         display:flex; align-items:center; justify-content:center; gap:8px;
@@ -530,34 +588,37 @@
       /* ── Onboarding modal ── */
       #fitza-modal-overlay {
         position:fixed; inset:0; z-index:2147483646;
-        background:rgba(0,0,0,.72); backdrop-filter:blur(4px);
+        background:rgba(0,0,0,.75); backdrop-filter:blur(4px);
         display:flex; align-items:center; justify-content:center;
       }
       #fitza-modal {
-        width:340px; background:#111; border:1px solid rgba(255,255,255,.12);
+        width:340px; background:#071820; border:1px solid rgba(34,211,238,.2);
         border-radius:18px; padding:28px 24px; color:#fff;
         font-family:Arial,Helvetica,sans-serif;
         box-shadow:0 24px 64px rgba(0,0,0,.7);
       }
-      #fitza-modal h2 { font-size:17px; font-weight:700; margin:0 0 6px; }
+      #fitza-modal h2 { font-size:17px; font-weight:700; margin:0 0 6px; color:#22d3ee; }
       #fitza-modal .fitza-modal-sub { font-size:13px; color:rgba(255,255,255,.5); margin-bottom:22px; }
       .fitza-modal-section { margin-bottom:20px; }
-      .fitza-modal-section label { font-size:12px; font-weight:600; color:#fbbf24; text-transform:uppercase; letter-spacing:.6px; display:block; margin-bottom:8px; }
+      .fitza-modal-section label {
+        font-size:12px; font-weight:600; color:#22d3ee;
+        text-transform:uppercase; letter-spacing:.6px; display:block; margin-bottom:8px;
+      }
       .fitza-toggle-group { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
       .fitza-toggle {
-        padding:10px 8px; border-radius:8px; border:1px solid rgba(255,255,255,.12);
-        background:rgba(255,255,255,.04); color:rgba(255,255,255,.7);
+        padding:10px 8px; border-radius:8px; border:1px solid rgba(34,211,238,.15);
+        background:rgba(34,211,238,.04); color:rgba(255,255,255,.7);
         cursor:pointer; text-align:center; font-size:13px; font-weight:600;
         transition:all .15s; user-select:none;
       }
-      .fitza-toggle:hover { border-color:rgba(251,191,36,.4); color:#fff; }
+      .fitza-toggle:hover { border-color:rgba(34,211,238,.4); color:#fff; }
       .fitza-toggle.selected {
-        background:rgba(251,191,36,.12); border-color:#fbbf24; color:#fbbf24;
+        background:rgba(34,211,238,.12); border-color:#22d3ee; color:#22d3ee;
       }
       .fitza-budget-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
       .fitza-modal-confirm {
         width:100%; margin-top:6px; padding:12px;
-        background:linear-gradient(135deg,#b45309,#f59e0b);
+        background:linear-gradient(135deg,#0891b2,#22d3ee);
         color:#000; font-size:14px; font-weight:700;
         border:none; border-radius:10px; cursor:pointer; transition:opacity .15s;
       }
@@ -577,21 +638,37 @@
         border:3px solid transparent;
         transition:transform .15s, border-color .15s, box-shadow .15s;
       }
-      .fitza-skin-option:hover .fitza-skin-swatch {
-        transform:scale(1.12);
-      }
+      .fitza-skin-option:hover .fitza-skin-swatch { transform:scale(1.12); }
       .fitza-skin-option.selected .fitza-skin-swatch {
-        border-color:#fbbf24;
-        box-shadow:0 0 0 3px rgba(251,191,36,.3);
+        border-color:#22d3ee;
+        box-shadow:0 0 0 3px rgba(34,211,238,.3);
       }
       .fitza-skin-lbl {
         font-size:10px; color:rgba(255,255,255,.45);
         transition:color .15s;
       }
-      .fitza-skin-option.selected .fitza-skin-lbl { color:#fbbf24; }
+      .fitza-skin-option.selected .fitza-skin-lbl { color:#22d3ee; }
       .fitza-skin-optional {
         font-size:10px; color:rgba(255,255,255,.3);
         margin-top:-6px; margin-bottom:2px;
+      }
+
+      /* ── Toast ── */
+      #fitza-toast {
+        position:fixed; bottom:80px; left:50%; transform:translateX(-50%) translateY(20px);
+        background:#071820; border:1px solid rgba(34,211,238,.4);
+        color:#22d3ee; font-family:Arial,Helvetica,sans-serif;
+        font-size:12px; font-weight:600;
+        padding:9px 18px; border-radius:99px;
+        box-shadow:0 4px 20px rgba(0,0,0,.5);
+        z-index:2147483647; pointer-events:none;
+        opacity:0; transition:opacity .25s, transform .25s;
+      }
+      #fitza-toast.fitza-toast-show {
+        opacity:1; transform:translateX(-50%) translateY(0);
+      }
+      #fitza-toast.fitza-toast-hide {
+        opacity:0; transform:translateX(-50%) translateY(20px);
       }
     `;
     document.head.appendChild(el);
@@ -686,19 +763,17 @@
 
   function renderPanel(gender, budget, skin) {
     const { title, category, color } = getProductInfo();
-    const catalog  = FORMAL[gender] || FORMAL.men;
-    const items    = catalog[category] || catalog.default;
-    // If a skin tone is set, lead with its curated palette; otherwise use colour pairings.
-    const colors   = (skin && SKIN_TONE_PALETTES[skin]) || complementaryColors(color);
-    const done     = getDoneItems();
-    const missing  = getMissing(gender);
-    const checklist= OUTFIT_CHECKLIST[gender] || OUTFIT_CHECKLIST.men;
-    const doneCount= checklist.filter((c) => done[c]).length;
-    const pct      = Math.round((doneCount / checklist.length) * 100);
-    const summary  = outfitSummary(gender);
-    const catLabel = category === "default" ? "clothing item" : category;
+    const catalog     = FORMAL[gender] || FORMAL.men;
+    const items       = catalog[category] || catalog.default;
+    const colors      = (skin && SKIN_TONE_PALETTES[skin]) || complementaryColors(color);
+    const done        = getDoneItems();
+    const checklist   = OUTFIT_CHECKLIST[gender] || OUTFIT_CHECKLIST.men;
+    const doneCount   = checklist.filter((c) => done[c]).length;
+    const pct         = Math.round((doneCount / checklist.length) * 100);
+    const summary     = outfitSummary(gender);
+    const catLabel    = category === "default" ? "clothing item" : category;
     const budgetLabel = BUDGETS.find((b) => b.id === budget)?.label || "";
-    const isMen    = gender === "men";
+    const isMen       = gender === "men";
 
     let panel = document.getElementById("fitza-panel");
     if (!panel) {
@@ -706,6 +781,30 @@
       panel.id = "fitza-panel";
       document.body.appendChild(panel);
     }
+
+    // Build per-item HTML with individual accept buttons
+    const itemsHtml = items.map((s, i) => {
+      const matchColor = colors[i] || null;
+      const url = searchUrl(s.query, matchColor, budget);
+      return `
+        <div class="fitza-item" data-item-idx="${i}">
+          <div class="fitza-item-top">
+            <span class="fitza-num">${i + 1}</span>
+            <span class="fitza-info">
+              <span class="fitza-name">${s.label}</span>
+              ${matchColor ? `<span class="fitza-hint">in ${matchColor}${color ? `, pairs with ${color}` : ""}</span>` : ""}
+            </span>
+          </div>
+          <div class="fitza-item-actions">
+            <a href="${url}" target="_blank" rel="noopener" class="fitza-shop-link">
+              🛍 Shop on ${ADAPTER.name}
+            </a>
+            <button class="fitza-item-accept" data-item-idx="${i}" data-url="${url}" data-label="${s.label}">
+              ✓ Add to Cart
+            </button>
+          </div>
+        </div>`;
+    }).join("");
 
     panel.innerHTML = `
       <div class="fitza-head">
@@ -740,35 +839,13 @@
         <p class="fitza-sub">
           ${summary
             ? "These pieces will complete your formal look."
-            : "Here are the pieces that go well with it for a complete formal look:"}
+            : "Here are the pieces that complete a formal look — click Add to Cart on any item:"}
         </p>
 
-        <div class="fitza-items">
-          ${items.map((s, i) => {
-            const matchColor = colors[i] || null;
-            const url = searchUrl(s.query, matchColor, budget);
-            return `
-              <a href="${url}" target="_blank" rel="noopener" class="fitza-item">
-                <span class="fitza-num">${i + 1}</span>
-                <span class="fitza-info">
-                  <span class="fitza-name">${s.label}</span>
-                  ${matchColor ? `<span class="fitza-hint">in ${matchColor}, goes well with ${color || "this item"}</span>` : ""}
-                </span>
-              </a>`;
-          }).join("")}
-        </div>
-
-        <div class="fitza-action-row">
-          <button class="fitza-accept-btn" id="fitza-accept-btn">
-            ✓ Accept
-          </button>
-          <button class="fitza-decline-btn" id="fitza-decline-btn">
-            ✕ Decline
-          </button>
-        </div>
+        <div class="fitza-items">${itemsHtml}</div>
 
         <p class="fitza-note">
-          Suggestions are tailored for formal events. Budget: ${budgetLabel}. Click any item to search on Amazon.
+          Suggestions are tailored for formal events. Budget: ${budgetLabel}. "Add to Cart" opens a search tab — pick your item and add it from there.
         </p>
       </div>`;
 
@@ -787,17 +864,31 @@
       setTimeout(showPanel, 320);
     });
 
-    document.getElementById("fitza-accept-btn").addEventListener("click", () => {
-      markDone(category, color, title);
-      showConfirmed(panel, gender, category, color);
+    // Per-item accept buttons
+    panel.querySelectorAll(".fitza-item-accept").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        const idx  = parseInt(btn.dataset.itemIdx, 10);
+        const url  = btn.dataset.url;
+        const label = btn.dataset.label;
+        const card  = panel.querySelector(`.fitza-item[data-item-idx="${idx}"]`);
+
+        // Open search results in a new tab so user can pick & add to cart
+        window.open(url, "_blank", "noopener");
+
+        // Visual confirmation on this card
+        btn.textContent = "✓ Opening…";
+        btn.classList.add("fitza-accepted-state");
+        btn.disabled = true;
+        if (card) card.classList.add("fitza-item-accepted");
+
+        showToast(`Opening ${label} — add it to your cart in the new tab`);
+
+        // Mark this category as part of the outfit
+        markDone(category, color, title);
+      });
     });
 
-    document.getElementById("fitza-decline-btn").addEventListener("click", () => {
-      panel.classList.remove("fitza-open");
-      panel.classList.add("fitza-close");
-    });
-
-    // ── Watch for colour selector changes (works on all supported sites) ──
+    // Watch for colour selector changes
     const colorNode = ADAPTER.watchColorNode?.();
     if (colorNode) {
       new MutationObserver(() => {
@@ -834,12 +925,11 @@
             ${missing.map((c) => `<span class="fitza-missing-chip">${c}</span>`).join("")}
           </div>
         </div>` : `
-        <div class="fitza-missing" style="border-color:rgba(34,197,94,.3)">
-          <p style="color:#22c55e;font-weight:700">Your formal outfit is complete. You are all set!</p>
+        <div class="fitza-missing" style="border-color:rgba(34,211,238,.35)">
+          <p style="color:#22d3ee;font-weight:700">Your formal outfit is complete. You are all set!</p>
         </div>`}
       </div>`;
 
-    // Auto-close after 3 s
     setTimeout(() => {
       panel.classList.remove("fitza-open");
       panel.classList.add("fitza-close");
@@ -854,7 +944,7 @@
 
     const btn = document.createElement("button");
     btn.id = "fitza-btn";
-    btn.textContent = "Fitza: Build Your Formal Look";
+    btn.innerHTML = "✦ Fitza: Build Your Formal Look";
     btn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
