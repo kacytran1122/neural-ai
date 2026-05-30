@@ -114,7 +114,7 @@ const API_BASE =
 const ANALYSIS_REFRESH_MS = 750
 const ANALYSIS_TIMEOUT_MS = 12000
 const MAX_ANALYSIS_FRAME_SIZE = 720
-const SCORING_WINDOW_MS = 10000
+const SCORING_WINDOW_MS = 20000
 const cameraModes = [
   { label: "Selfie", value: "user" },
   { label: "Back", value: "environment" },
@@ -391,7 +391,7 @@ export default function Page() {
           seenRecommendations.current.add(rec)
           setRecommendation(rec)
           setShowRecommendation(true)
-          recommendationLockedUntilRef.current = Date.now() + 20_000
+          recommendationLockedUntilRef.current = Date.now() + 30_000
         }
       })()
 
@@ -434,7 +434,19 @@ export default function Page() {
       const result = (await response.json()) as AnalyzeResponse
       const boxes = result.personDetected ? normalizeDetections(result) : []
 
-      applyAnalysisResult(result, boxes)
+      const clothingBoxes = boxes.filter(b => b.label !== "person")
+      if (clothingBoxes.length < 2) {
+        applyAnalysisResult(
+          {
+            ...result,
+            score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: clothingBoxes.length === 1 ? "Show top and bottom" : result.score.verdict },
+            fitContext: clothingBoxes.length === 1 ? "Step back — show full outfit" : result.fitContext,
+          },
+          boxes.filter(b => b.label === "person"),
+        )
+      } else {
+        applyAnalysisResult(result, boxes)
+      }
     } catch {
       scoringGraceRef.current += 1
       if (scoringGraceRef.current < 4) {
@@ -514,7 +526,7 @@ export default function Page() {
       const w = box.w * coverScale
       const h = box.h * coverScale
 
-      ctx.strokeStyle = box.color
+      ctx.strokeStyle = (box.label !== "person" && box.clothingColor) ? box.clothingColor : box.color
       ctx.lineWidth = 4
       ctx.strokeRect(x, y, w, h)
 
