@@ -1,4 +1,3 @@
-require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
@@ -131,14 +130,6 @@ const analyzeRateLimit = (() => {
   const hits = new Map();
   const WINDOW_MS = 60_000;
   const MAX_REQ = 30;
-
-  setInterval(() => {
-    const now = Date.now();
-    for (const [ip, times] of hits) {
-      if (times.every((t) => now - t >= WINDOW_MS)) hits.delete(ip);
-    }
-  }, WINDOW_MS);
-
   return (req, res, next) => {
     const ip = req.ip || req.socket?.remoteAddress || "unknown";
     const now = Date.now();

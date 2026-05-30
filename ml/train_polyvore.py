@@ -163,7 +163,7 @@ def train(args: argparse.Namespace) -> None:
     print(f"  train={len(train_ds):,}  valid={len(valid_ds):,}  test={len(test_ds):,}")
 
     # ── Model ──────────────────────────────────────────────────────────────────
-    model = ItemCompatibilityGNN(hidden_dim=args.hidden_dim).to(device)
+    model = ItemCompatibilityGNN().to(device)
     if MODEL_PATH.exists() and not args.reset:
         model.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
         print(f"Loaded existing weights from {MODEL_PATH}")
@@ -179,9 +179,6 @@ def train(args: argparse.Namespace) -> None:
 
     # ── Optimiser / scheduler ──────────────────────────────────────────────────
     optimiser = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
-    # AMP scaler — no-op on CPU (enabled=False), active on CUDA if --amp passed.
-    use_amp = args.amp and device == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     warmup_epochs = min(3, max(1, args.epochs // 7))
     cosine_epochs = max(1, args.epochs - warmup_epochs)
     warmup_sched = torch.optim.lr_scheduler.LinearLR(
@@ -218,15 +215,12 @@ def train(args: argparse.Namespace) -> None:
             batch_loss = 0.0
             for x, adj, y in batch:
                 x, adj, y = x.to(device), adj.to(device), y.to(device)
-                with torch.amp.autocast("cuda", enabled=use_amp):
-                    pred = model(x, adj)
-                    loss = criterion(pred, y) / len(batch)
-                scaler.scale(loss).backward()
+                pred = model(x, adj)
+                loss = criterion(pred, y) / len(batch)
+                loss.backward()
                 batch_loss += loss.item() * len(batch)
-            scaler.unscale_(optimiser)
             nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-            scaler.step(optimiser)
-            scaler.update()
+            optimiser.step()
             total_loss += batch_loss
             n_samples  += len(batch)
 
@@ -270,10 +264,6 @@ if __name__ == "__main__":
     parser.add_argument("--epochs",     type=int,   default=50)
     parser.add_argument("--lr",         type=float, default=0.001)
     parser.add_argument("--batch-size", type=int,   default=32)
-    parser.add_argument("--hidden-dim", type=int,   default=256,
-                        help="GNN hidden dimension (default 256; try 512 for more capacity)")
-    parser.add_argument("--amp",        action="store_true",
-                        help="Enable automatic mixed precision (CUDA only, ~1.5-2× faster)")
     parser.add_argument("--eval-only",  action="store_true",
                         help="Skip training; run test-set AUC only")
     parser.add_argument("--reset",      action="store_true",

@@ -230,7 +230,7 @@ def largest_component_box(mask):
 def estimate_person_box(image):
     width, height = image.size
     yolo_people = detect_people_with_yolo(image)
-    if yolo_people is not None:
+    if yolo_people:
         people = []
         for person in yolo_people:
             x1, y1, x2, y2 = person["box"]
@@ -310,7 +310,7 @@ def estimate_person_box(image):
     if is_reclined:
         looks_like_person = box_width >= width * 0.52 and height * 0.2 <= box_height <= height * 0.72
     else:
-        looks_like_person = box_height >= height * 0.5 and box_width >= width * 0.14 and box_height > box_width * 0.85
+        looks_like_person = box_height >= height * 0.35 and box_width >= width * 0.14 and box_height > box_width * 0.85
 
     if not looks_like_person or foreground_density < 0.08:
         return None, 0.0, []
@@ -578,15 +578,17 @@ def analyze(image_path):
         top_region    = person_crop.crop((int(box_width * 0.28), int(box_height * 0.15), int(box_width * 0.72), int(box_height * 0.52)))
         bottom_region = person_crop.crop((int(box_width * 0.28), int(box_height * 0.58), int(box_width * 0.72), int(box_height * 0.82)))
 
-    has_top_and_bottom = (
-        coverage_ratio >= 0.56
-        and cross_axis_ratio >= 0.2
-        and bottom_visible
+    has_top = (
+        cross_axis_ratio >= 0.2
         and region_has_clothing_signal(top_region, background)
+    )
+    has_bottom = (
+        coverage_ratio >= 0.40
+        and bottom_visible
         and region_has_clothing_signal(bottom_region, background)
     )
 
-    if not has_top_and_bottom:
+    if not has_top:
         return {
             "personDetected": False,
             "personCount": 0,
@@ -594,6 +596,31 @@ def analyze(image_path):
             "detections": [],
             "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "verdict": "Show top and bottom"},
             "fitContext": "Move back to show outfit",
+            "recommendation": "",
+        }
+
+    if not has_bottom:
+        # Top is visible but bottom is out of frame — surface detections for
+        # what we can see without generating a misleading outfit score.
+        kps = None
+        try:
+            from pose_regions import extract_keypoints
+            kps = extract_keypoints(image, box)
+        except Exception:
+            pass
+
+        clothing_detections, _ = item_regions(person_crop, box, keypoints=kps)
+        top_det = [d for d in clothing_detections if d["label"] == "top"]
+        viz_detections = [person_detection(box, confidence)] + top_det
+
+        return {
+            "personDetected": True,
+            "personCount": 1,
+            "image": {"width": width, "height": height},
+            "detections": viz_detections,
+            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "verdict": "Top only visible"},
+            "fitContext": "Top detected — step back to score full outfit",
+            "coverage": "top_only",
             "recommendation": "",
         }
 
