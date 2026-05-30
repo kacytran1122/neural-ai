@@ -1,3 +1,4 @@
+require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
@@ -130,6 +131,14 @@ const analyzeRateLimit = (() => {
   const hits = new Map();
   const WINDOW_MS = 60_000;
   const MAX_REQ = 30;
+
+  setInterval(() => {
+    const now = Date.now();
+    for (const [ip, times] of hits) {
+      if (times.every((t) => now - t >= WINDOW_MS)) hits.delete(ip);
+    }
+  }, WINDOW_MS);
+
   return (req, res, next) => {
     const ip = req.ip || req.socket?.remoteAddress || "unknown";
     const now = Date.now();
@@ -160,6 +169,99 @@ function httpsGet(url) {
     req.on("error", reject);
   });
 }
+
+// --- Gemini AI recommendation ---
+
+function buildGeminiPrompt({ overall, colorHarmony, compatibility, verdict, detections, weather, location }) {
+  const clothingItems = (detections || [])
+    .filter((d) => d.label && d.label !== "person")
+    .map((d) => `${d.label}${d.clothingColor ? ` (${d.clothingColor})` : ""}`)
+    .join(", ") || "clothing items not detected";
+
+  const lines = [
+    "You are a professional fashion stylist giving real-time outfit feedback via an AI app.",
+    "",
+    "Outfit analysis data:",
+    `- Overall score: ${overall}/100`,
+    `- Color harmony: ${colorHarmony}/100`,
+    `- Compatibility: ${compatibility}/100`,
+    `- Verdict: ${verdict}`,
+    `- Detected clothing: ${clothingItems}`,
+  ];
+
+  if (weather && weather.temp != null) {
+    lines.push(
+      `- Current weather: ${weather.temp}°C, ${weather.description}` +
+      (weather.rainPercent != null ? `, ${weather.rainPercent}% chance of rain` : "")
+    );
+  }
+  if (location && location.city) {
+    lines.push(`- Location: ${location.city}${location.country ? `, ${location.country}` : ""}`);
+  }
+
+  lines.push(
+    "",
+    "Give ONE concise, specific, actionable styling tip in 2–3 sentences.",
+    "Focus on the weakest scoring area. Reference the actual detected items when possible.",
+    "If weather context is available, factor it in. Never use bullet points or generic advice.",
+  );
+
+  return lines.join("\n");
+}
+
+function callGeminiRecommend(payload) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return Promise.resolve(null);
+
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: buildGeminiPrompt(payload) }] }],
+    generationConfig: { maxOutputTokens: 160, temperature: 0.75 },
+  });
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: "generativelanguage.googleapis.com",
+        path: `/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try {
+            const parsed = JSON.parse(data);
+            const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
+            resolve(text?.trim() || null);
+          } catch {
+            reject(new Error("Gemini returned invalid JSON"));
+          }
+        });
+      },
+    );
+    req.setTimeout(10000, () => { req.destroy(); reject(new Error("Gemini timeout")); });
+    req.on("error", reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+// POST /api/recommend — calls Gemini with outfit context; 503 if GEMINI_API_KEY not set
+app.post("/api/recommend", async (req, res) => {
+  const { overall, colorHarmony, compatibility, verdict, detections, weather, location } = req.body || {};
+  if (overall == null) return res.status(400).json({ error: "Missing outfit score data" });
+  try {
+    const rec = await callGeminiRecommend({ overall, colorHarmony, compatibility, verdict, detections, weather, location });
+    if (!rec) return res.status(503).json({ error: "Gemini not configured", configured: false });
+    res.json({ recommendation: rec });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // Nominatim reverse geocoding — returns names in the local OSM language.
 function nominatimReverse(lat, lon, lang) {

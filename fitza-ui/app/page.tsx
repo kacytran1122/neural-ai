@@ -26,7 +26,6 @@ type WeatherData = {
 type LocationData = {
   city: string
   country: string
-  lang: string
 }
 
 type OutfitScore = {
@@ -47,7 +46,6 @@ type AnalyzeResponse = {
   score: OutfitScore
   fitContext: string
   recommendation: string
-  coverage?: string
 }
 
 // ── Recommendation bank ────────────────────────────────────────────────────
@@ -166,7 +164,6 @@ export default function Page() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const cropOffsetRef = useRef<{ srcX: number; srcY: number } | null>(null)
 
   const currentDetections = useRef<Detection[]>([])
   const renderBoxes = useRef<Detection[]>([])
@@ -176,8 +173,9 @@ export default function Page() {
   const seenRecommendations = useRef<Set<string>>(new Set())
   const lastSpokenScore = useRef<number>(0)
   const scoreOverallRef = useRef<number>(0)
-  const scoringGraceRef = useRef<number>(0)
   const recommendationLockedUntilRef = useRef<number>(0)
+  const weatherRef = useRef<WeatherData | null>(null)
+  const locationRef = useRef<LocationData | null>(null)
   const scoringWindowRef = useRef<{
     startTime: number
     scores: number[]
@@ -206,11 +204,11 @@ export default function Page() {
 
   const [weather, setWeather] = useState<WeatherData | null>(null)
   const [location, setLocation] = useState<LocationData | null>(null)
+  const [locationError, setLocationError] = useState<"denied" | "offline" | false>(false)
 
   const [entered, setEntered] = useState(false)
   const [cameraFailed, setCameraFailed] = useState(false)
   const [cameraKey, setCameraKey] = useState(0)
-  const [cropGuide, setCropGuide] = useState<{ left: string; width: string } | null>(null)
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
   // const [showExtensionModal, setShowExtensionModal] = useState(false)
   // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
@@ -229,54 +227,18 @@ export default function Page() {
 
     const canvas = captureCanvasRef.current ?? document.createElement("canvas")
     captureCanvasRef.current = canvas
-
-    const isLandscape = video.videoWidth > video.videoHeight
-    let srcX = 0
-    let srcW = video.videoWidth
-    const srcH = video.videoHeight
-
-    if (isLandscape) {
-      srcW = Math.round(video.videoHeight * 0.75)
-      srcX = Math.round((video.videoWidth - srcW) / 2)
-      cropOffsetRef.current = { srcX, srcY: 0 }
-    } else {
-      cropOffsetRef.current = null
-    }
-
-    const scale = Math.min(1, MAX_ANALYSIS_FRAME_SIZE / Math.max(srcW, srcH))
-    canvas.width = Math.round(srcW * scale)
-    canvas.height = Math.round(srcH * scale)
+    const scale = Math.min(1, MAX_ANALYSIS_FRAME_SIZE / Math.max(video.videoWidth, video.videoHeight))
+    canvas.width = Math.round(video.videoWidth * scale)
+    canvas.height = Math.round(video.videoHeight * scale)
 
     const ctx = canvas.getContext("2d")
     if (!ctx) return Promise.resolve<Blob | null>(null)
 
-    ctx.drawImage(video, srcX, 0, srcW, srcH, 0, 0, canvas.width, canvas.height)
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
 
     return new Promise<Blob | null>((resolve) => {
       canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.72)
     })
-  }, [])
-
-  const updateCropGuide = useCallback(() => {
-    const video = videoRef.current
-    if (!video || !video.videoWidth || !video.videoHeight) {
-      setCropGuide(null)
-      return
-    }
-    if (video.videoWidth <= video.videoHeight) {
-      setCropGuide(null)
-      return
-    }
-    const displayW = video.clientWidth || window.innerWidth
-    const displayH = video.clientHeight || window.innerHeight
-    const coverScale = Math.max(displayW / video.videoWidth, displayH / video.videoHeight)
-    const renderedW = video.videoWidth * coverScale
-    const offsetX = (displayW - renderedW) / 2
-    const cropSrcW = Math.round(video.videoHeight * 0.75)
-    const cropSrcX = (video.videoWidth - cropSrcW) / 2
-    const cropScreenX = offsetX + cropSrcX * coverScale
-    const cropScreenW = cropSrcW * coverScale
-    setCropGuide({ left: `${cropScreenX}px`, width: `${cropScreenW}px` })
   }, [])
 
   const applyAnalysisResult = useCallback((result: AnalyzeResponse, boxes: Detection[]) => {
@@ -291,20 +253,10 @@ export default function Page() {
 
     if (result.score.overall <= 0) {
       if (scoringWindowRef.current) {
-        scoringGraceRef.current += 1
-        if (scoringGraceRef.current >= 4) {
-          scoringWindowRef.current = null
-          scoringGraceRef.current = 0
-          setIsScoring(false)
-          setScoringProgress(0)
-        }
-        // Within grace period: keep window alive, freeze progress, return early
-        // so we don't overwrite the last good score display.
-        setFitContext(result.fitContext)
-        setAnalysisError("")
-        return
+        scoringWindowRef.current = null
+        setIsScoring(false)
+        setScoringProgress(0)
       }
-      scoringGraceRef.current = 0
       displayedScore.current = null
       setScore(result.score)
       // Keep the last recommendation visible for its full lock window so the
@@ -315,8 +267,6 @@ export default function Page() {
       }
       return
     }
-
-    scoringGraceRef.current = 0
 
     const now = Date.now()
     if (!scoringWindowRef.current) {
@@ -354,15 +304,36 @@ export default function Page() {
       setScoringProgress(0)
       scoringWindowRef.current = null
 
-      // Pick one contextual recommendation for this outfit — never repeat.
-      // Lock the panel for 20 s so the user has time to read before it clears.
-      const rec = selectRecommendation(finalScore, seenRecommendations.current)
-      if (rec) {
-        seenRecommendations.current.add(rec)
-        setRecommendation(rec)
-        setShowRecommendation(true)
-        recommendationLockedUntilRef.current = Date.now() + 20_000
-      }
+      // Ask Gemini for a personalised recommendation; fall back to the static bank.
+      // Lock the panel for 20 s so the user has time to read.
+      ;(async () => {
+        let rec: string | null = null
+        try {
+          const resp = await fetch(`${API_BASE}/api/recommend`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...finalScore,
+              detections: boxes,
+              weather: weatherRef.current,
+              location: locationRef.current,
+            }),
+          })
+          if (resp.ok) {
+            const data = await resp.json()
+            rec = data.recommendation ?? null
+          }
+        } catch {
+          // network error — fall through to static bank
+        }
+        if (!rec) rec = selectRecommendation(finalScore, seenRecommendations.current)
+        if (rec) {
+          seenRecommendations.current.add(rec)
+          setRecommendation(rec)
+          setShowRecommendation(true)
+          recommendationLockedUntilRef.current = Date.now() + 20_000
+        }
+      })()
 
       if (finalScore.overall !== lastSpokenScore.current) {
         lastSpokenScore.current = finalScore.overall
@@ -405,31 +376,25 @@ export default function Page() {
 
       applyAnalysisResult(result, boxes)
     } catch {
-      scoringGraceRef.current += 1
-      if (scoringGraceRef.current < 4) {
-        setAnalysisError("Connection slow — retrying…")
-      } else {
-        currentDetections.current = []
-        renderBoxes.current = []
-        analysisImageSize.current = null
-        displayedScore.current = null
-        scoreOverallRef.current = 0
-        scoringWindowRef.current = null
-        scoringGraceRef.current = 0
-        setIsScoring(false)
-        setScoringProgress(0)
-        window.speechSynthesis?.cancel()
-        setDetections([])
-        setScore({
-          overall: 0,
-          colorHarmony: 0,
-          compatibility: 0,
-          verdict: "Waiting for full outfit",
-        })
-        setShowRecommendation(false)
-        setFitContext("Position full outfit in frame")
-        setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
-      }
+      currentDetections.current = []
+      renderBoxes.current = []
+      analysisImageSize.current = null
+      displayedScore.current = null
+      scoreOverallRef.current = 0
+      scoringWindowRef.current = null
+      setIsScoring(false)
+      setScoringProgress(0)
+      window.speechSynthesis?.cancel()
+      setDetections([])
+      setScore({
+        overall: 0,
+        colorHarmony: 0,
+        compatibility: 0,
+        verdict: "Waiting for full outfit",
+      })
+      setShowRecommendation(false)
+      setFitContext("Position full outfit in frame")
+      setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
     } finally {
       window.clearTimeout(timeout)
       requestInFlight.current = false
@@ -447,8 +412,8 @@ export default function Page() {
 
     const displayWidth = video.clientWidth || window.innerWidth
     const displayHeight = video.clientHeight || window.innerHeight
-    const fullVideoW = video.videoWidth || displayWidth
-    const fullVideoH = video.videoHeight || displayHeight
+    const videoWidth = analysisImageSize.current?.width || video.videoWidth || displayWidth
+    const videoHeight = analysisImageSize.current?.height || video.videoHeight || displayHeight
 
     canvas.width = displayWidth
     canvas.height = displayHeight
@@ -457,17 +422,15 @@ export default function Page() {
     const targets = currentDetections.current
     if (!targets.length) return
 
-    const coverScale = Math.max(displayWidth / fullVideoW, displayHeight / fullVideoH)
-    const renderedWidth = fullVideoW * coverScale
-    const renderedHeight = fullVideoH * coverScale
+    const coverScale = Math.max(displayWidth / videoWidth, displayHeight / videoHeight)
+    const renderedWidth = videoWidth * coverScale
+    const renderedHeight = videoHeight * coverScale
     const offsetX = (displayWidth - renderedWidth) / 2
     const offsetY = (displayHeight - renderedHeight) / 2
 
-    const cropX = cropOffsetRef.current?.srcX ?? 0
-    const cropY = cropOffsetRef.current?.srcY ?? 0
-
-    const smoothBoxes = targets.map((target, index) => {
-      const prev = renderBoxes.current[index] || target
+    const prevByLabel = new Map(renderBoxes.current.map((b) => [b.label, b]))
+    const smoothBoxes = targets.map((target) => {
+      const prev = prevByLabel.get(target.label) || target
       return {
         ...target,
         x: lerp(prev.x, target.x, 0.12),
@@ -478,8 +441,8 @@ export default function Page() {
     })
 
     smoothBoxes.forEach((box) => {
-      const x = offsetX + (box.x + cropX) * coverScale
-      const y = offsetY + (box.y + cropY) * coverScale
+      const x = offsetX + box.x * coverScale
+      const y = offsetY + box.y * coverScale
       const w = box.w * coverScale
       const h = box.h * coverScale
 
@@ -528,11 +491,6 @@ export default function Page() {
   }, [])
 
   useEffect(() => {
-    window.addEventListener("resize", updateCropGuide)
-    return () => window.removeEventListener("resize", updateCropGuide)
-  }, [updateCropGuide])
-
-  useEffect(() => {
     if (!entered) return
     let stream: MediaStream | undefined
     let cancelled = false
@@ -546,7 +504,6 @@ export default function Page() {
     lastSpokenScore.current = 0
     scoreOverallRef.current = 0
     scoringWindowRef.current = null
-    scoringGraceRef.current = 0
     setIsScoring(false)
     setScoringProgress(0)
     setDetections([])
@@ -567,20 +524,18 @@ export default function Page() {
       return
     }
 
-    const phone = isPhoneDevice()
     const preferredConstraints: MediaStreamConstraints = {
       video: {
         facingMode: { ideal: cameraMode },
-        width:  { ideal: phone ? 720  : 1280 },
-        height: { ideal: phone ? 1280 : 720  },
-        aspectRatio: { ideal: phone ? 9 / 16 : 16 / 9 },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
       },
       audio: false,
     }
     const fallbackConstraints: MediaStreamConstraints = {
       video: {
-        width:  { ideal: phone ? 720  : 1280 },
-        height: { ideal: phone ? 1280 : 720  },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
       },
       audio: false,
     }
@@ -680,7 +635,7 @@ export default function Page() {
 
     poll()
     return () => { cancelled = true }
-  }, [entered, cameraMode])
+  }, [entered])
 
   useEffect(() => {
     if (!entered || apiStatus !== "ready") return
@@ -697,6 +652,7 @@ export default function Page() {
     return () => {
       cancelled = true
       window.clearTimeout(timer)
+      window.speechSynthesis?.cancel()
     }
   }, [entered, apiStatus, analyzeFrame])
 
@@ -712,9 +668,10 @@ export default function Page() {
     return () => cancelAnimationFrame(id)
   }, [drawDetections])
 
-  // Fetch geolocation then weather once when the user enters the camera view.
+  // Fetch geolocation then weather once the backend is confirmed ready.
   useEffect(() => {
-    if (!entered) return
+    if (!entered || apiStatus !== "ready") return
+    if (weather || location || locationError) return   // already fetched
     if (!navigator.geolocation) return
 
     navigator.geolocation.getCurrentPosition(
@@ -725,18 +682,18 @@ export default function Page() {
         // Weather and location run in parallel — neither blocks the other.
         fetch(`${API_BASE}/api/weather?lat=${lat}&lon=${lon}`, { cache: "no-store" })
           .then((r) => { if (!r.ok) throw new Error(`weather ${r.status}`); return r.json(); })
-          .then((data: WeatherData) => setWeather(data))
-          .catch(() => {})
+          .then((data: WeatherData) => { weatherRef.current = data; setWeather(data) })
+          .catch(() => setLocationError("offline"))
 
         fetch(`${API_BASE}/api/location?lat=${lat}&lon=${lon}`, { cache: "no-store" })
           .then((r) => { if (!r.ok) throw new Error(`location ${r.status}`); return r.json(); })
-          .then((data: LocationData) => setLocation(data))
-          .catch(() => {})
+          .then((data: LocationData) => { locationRef.current = data; setLocation(data) })
+          .catch(() => setLocationError("offline"))
       },
-      () => {},
+      () => { setLocationError("denied") },
       { timeout: 8000, enableHighAccuracy: false, maximumAge: 300000 },
     )
-  }, [entered])
+  }, [entered, apiStatus, weather, location, locationError])
 
   const syncActiveTab = useCallback(() => {
     const scroller = landingScrollerRef.current
@@ -1069,35 +1026,9 @@ export default function Page() {
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-black text-white">
-      <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-cover" onLoadedMetadata={updateCropGuide} />
+      <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-cover" />
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
       <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/35" />
-
-      {cropGuide && (
-        <div className="pointer-events-none absolute inset-0">
-          <div className="absolute inset-y-0 left-0 bg-black/55" style={{ width: cropGuide.left }} />
-          <div className="absolute inset-y-0 right-0 bg-black/55" style={{ left: `calc(${cropGuide.left} + ${cropGuide.width})` }} />
-          <div
-            className="absolute inset-y-0 flex flex-col items-center justify-end pb-24"
-            style={{ left: cropGuide.left, width: cropGuide.width }}
-          >
-            <div className="absolute inset-0 rounded-sm border border-dashed border-white/40" />
-            <div className="absolute left-0 top-0 h-6 w-6 border-l-2 border-t-2 border-white/80" />
-            <div className="absolute right-0 top-0 h-6 w-6 border-r-2 border-t-2 border-white/80" />
-            <div className="absolute bottom-0 left-0 h-6 w-6 border-b-2 border-l-2 border-white/80" />
-            <div className="absolute bottom-0 right-0 h-6 w-6 border-b-2 border-r-2 border-white/80" />
-            <p className="relative rounded bg-black/60 px-3 py-1 text-xs font-medium text-white/80 backdrop-blur-sm">
-              Stand within this zone
-            </p>
-          </div>
-        </div>
-      )}
-
-      {detections.some((d) => d.label === "person") && !detections.some((d) => d.label === "bottom") && score.overall === 0 && (
-        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-amber-400/40 bg-black/75 px-5 py-3 text-center backdrop-blur">
-          <p className="text-sm font-semibold text-amber-200">Step back to show your full outfit</p>
-        </div>
-      )}
 
       <section className="absolute left-4 top-4 w-[calc(100%-2rem)] rounded-lg border border-white/15 bg-black/55 p-4 backdrop-blur md:left-6 md:top-6 md:w-80">
         <div className="mb-3 flex items-center justify-between">
@@ -1138,15 +1069,13 @@ export default function Page() {
               ? "Connecting to AI..."
               : score.overall > 0
                 ? "Full outfit detected"
-                : score.verdict === "Top only visible"
-                  ? "Top only — step back"
-                  : detections.length
-                    ? "Person detected"
-                    : score.verdict === "One person at a time"
-                      ? "One person at a time"
-                      : score.verdict === "Show top and bottom"
-                        ? "Show top and bottom"
-                        : "Waiting for full outfit"}
+                : detections.length
+                  ? "Person detected"
+                  : score.verdict === "One person at a time"
+                    ? "One person at a time"
+                    : score.verdict === "Show top and bottom"
+                      ? "Show top and bottom"
+                      : "Waiting for full outfit"}
           </span>
         </div>
         <p className="mt-3 text-xs text-white/60">
@@ -1156,6 +1085,30 @@ export default function Page() {
               ? "Connecting to Fitza AI analyzer..."
               : analysisError || "Live analysis refreshes every few seconds."}
         </p>
+
+        {/* Compact weather + location row — mobile only */}
+        <div className="mt-3 flex flex-wrap gap-3 border-t border-white/10 pt-3 md:hidden">
+          {locationError === "denied" ? (
+            <span className="text-xs text-white/40">Location permission denied</span>
+          ) : locationError === "offline" ? (
+            <span className="text-xs text-white/40">Backend offline — start the server</span>
+          ) : (
+            <>
+              {location && (
+                <span className="text-xs text-white/70">
+                  {location.city}{location.country ? `, ${location.country}` : ""}
+                </span>
+              )}
+              {weather && weather.configured !== false && weather.temp !== null && (
+                <span className="text-xs text-sky-200">{weather.temp}° · {weather.description}</span>
+              )}
+              {!location && !weather && (
+                <span className="text-xs text-white/40">Locating…</span>
+              )}
+            </>
+          )}
+        </div>
+
         {cameraFailed && (
           <div className="mt-3 flex gap-2">
             <button
@@ -1188,16 +1141,6 @@ export default function Page() {
                   />
                 </div>
                 <p className="mt-1 text-xs text-white/40">{scoringProgress}% analyzed</p>
-              </div>
-            ) : score.overall === 0 && apiStatus === "ready" ? (
-              <div className="mt-2 flex items-center gap-2">
-                <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-400 opacity-75" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-sky-400" />
-                </span>
-                <p className="text-sm text-white/60">
-                  {analysisError ? analysisError : "Scanning for outfit…"}
-                </p>
               </div>
             ) : (
               <>
@@ -1250,8 +1193,8 @@ export default function Page() {
 
       {/* ── Corner widgets (desktop only) ─────────────────────────────── */}
       <div className="absolute right-4 top-4 hidden flex-col gap-2 md:flex md:right-6 md:top-6">
-        <LocationBox location={location} />
-        <WeatherBox weather={weather} />
+        <LocationBox location={location} error={locationError} />
+        <WeatherBox weather={weather} error={locationError} />
       </div>
     </main>
   )
@@ -1271,11 +1214,15 @@ function ScoreMeter({ label, value }: { label: string; value: number }) {
   )
 }
 
-function WeatherBox({ weather }: { weather: WeatherData | null }) {
+function WeatherBox({ weather, error }: { weather: WeatherData | null; error: "denied" | "offline" | false }) {
   return (
     <div className="w-36 rounded-lg border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
       <p className="mb-1 text-[10px] uppercase tracking-wide text-sky-300">Weather</p>
-      {!weather ? (
+      {error === "denied" ? (
+        <p className="text-xs text-white/40">Location denied</p>
+      ) : error === "offline" ? (
+        <p className="text-xs text-white/40">Backend offline</p>
+      ) : !weather ? (
         <p className="text-xs text-white/40">Locating…</p>
       ) : weather.configured === false ? (
         <p className="text-[10px] leading-5 text-white/40">
@@ -1306,11 +1253,15 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
   )
 }
 
-function LocationBox({ location }: { location: LocationData | null }) {
+function LocationBox({ location, error }: { location: LocationData | null; error: "denied" | "offline" | false }) {
   return (
     <div className="w-36 rounded-lg border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
       <p className="mb-1 text-[10px] uppercase tracking-wide text-sky-300">Location</p>
-      {!location ? (
+      {error === "denied" ? (
+        <p className="text-xs text-white/40">Permission denied</p>
+      ) : error === "offline" ? (
+        <p className="text-xs text-white/40">Backend offline</p>
+      ) : !location ? (
         <p className="text-xs text-white/40">Locating…</p>
       ) : (
         <>
