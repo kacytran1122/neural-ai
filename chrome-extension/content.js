@@ -205,31 +205,135 @@
     outerwear:["blazer", "jacket", "suit", "tuxedo", "sport coat",
                "coat", "trench", "waistcoat", "vest"],
   };
-  const COLORS = [
+
+  // ── Color identification ────────────────────────────────────────────────────
+  // Compound colors listed BEFORE their components so longer matches win.
+  // Array is scanned in order — first match wins.
+  const COLOR_LIST = [
+    // 3-word compounds
+    "dark dusty rose","light dusty rose","deep dusty blue",
+    // 2-word compounds
+    "dusty rose","dusty pink","dusty blue","dusty lavender","dusty mauve",
+    "midnight blue","midnight navy","midnight black",
+    "dark navy","dark blue","dark grey","dark gray","dark green","dark red","dark brown","dark purple","dark olive",
+    "light blue","light grey","light gray","light pink","light green","light brown","light lavender",
+    "forest green","olive green","hunter green","army green","bottle green",
+    "mint green","sage green","emerald green","jade green","kelly green",
+    "sky blue","powder blue","baby blue","ice blue","royal blue","cobalt blue","slate blue","steel blue","denim blue","electric blue","cornflower blue","peacock blue",
+    "rose gold","champagne gold","pale gold","warm gold",
+    "dusty rose","blush pink","hot pink","baby pink","pale pink","rose pink","millennial pink",
+    "burnt orange","deep orange","rust orange",
+    "burnt sienna","terracotta orange",
+    "wine red","blood red","brick red","cherry red","fire red",
+    "deep purple","soft purple","warm purple","dusty purple",
+    "charcoal grey","charcoal gray","ash grey","ash gray","slate grey","slate gray",
+    "cognac brown","chocolate brown","coffee brown","warm brown","camel brown","dark brown","medium brown",
+    "warm white","off white","pearl white","bright white","antique white","soft white",
+    "cool grey","warm grey","cool gray","warm gray",
+    "hot pink","blush rose","pale rose",
+    // Single-word colors — more comprehensive list
     "black","white","grey","gray","navy","blue","red","green","brown",
     "beige","tan","cream","pink","purple","burgundy","ivory","champagne",
     "gold","silver","charcoal","camel","coral","teal","rose","mauve",
+    "maroon","olive","khaki","lavender","lilac","violet","indigo",
+    "orange","yellow","turquoise","aqua","cyan","magenta","fuchsia",
+    "ecru","nude","blush","sage","mint","rust","terracotta","copper",
+    "cognac","mocha","coffee","chocolate","chestnut","walnut","hazel",
+    "scarlet","crimson","ruby","cherry","wine","merlot","claret",
+    "cobalt","sapphire","denim","slate","steel","periwinkle",
+    "emerald","jade","forest","hunter","bottle","khaki",
+    "amber","ochre","mustard","saffron","honey","straw",
+    "peach","apricot","melon","salmon",
+    "plum","mulberry","raspberry","cranberry","eggplant",
+    "pewter","bronze","gunmetal","platinum","taupe",
+    "caramel","butterscotch","toffee","sand","stone","clay",
   ];
+
+  // Maps detected display name → canonical key used for COLOR_PAIRINGS lookup
+  const COLOR_CANONICAL = {
+    // greys
+    "light grey":"grey","light gray":"grey","dark grey":"charcoal","dark gray":"charcoal",
+    "charcoal grey":"charcoal","charcoal gray":"charcoal","ash grey":"grey","ash gray":"grey",
+    "cool grey":"grey","warm grey":"grey","cool gray":"grey","warm gray":"grey",
+    "slate grey":"grey","slate gray":"grey","slate":"grey",
+    "pewter":"grey","gunmetal":"charcoal","platinum":"silver","taupe":"beige","stone":"beige",
+    // blues
+    "midnight blue":"navy","dark navy":"navy","dark blue":"navy","midnight navy":"navy",
+    "cobalt blue":"blue","cobalt":"blue","electric blue":"blue",
+    "sky blue":"blue","powder blue":"blue","baby blue":"blue","ice blue":"blue",
+    "light blue":"blue","dusty blue":"blue","denim blue":"blue","peacock blue":"teal",
+    "royal blue":"blue","steel blue":"blue","steel":"blue","cornflower blue":"blue",
+    "denim":"blue","slate blue":"blue","periwinkle":"blue","indigo":"navy",
+    "sapphire":"blue","midnight black":"black",
+    // greens
+    "forest green":"green","hunter green":"green","bottle green":"green","kelly green":"green",
+    "army green":"olive","dark olive":"olive","khaki green":"olive","sage green":"sage",
+    "mint green":"mint","olive green":"olive","emerald green":"green",
+    "jade green":"green","jade":"green","emerald":"green","forest":"green",
+    "hunter":"green","bottle":"green","army":"olive","khaki":"olive",
+    "dark green":"green",
+    // reds / pinks / roses
+    "dark red":"burgundy","wine red":"burgundy","blood red":"red","brick red":"burgundy",
+    "cherry red":"red","fire red":"red","scarlet":"red","crimson":"red","ruby":"red",
+    "cherry":"red","wine":"burgundy","merlot":"burgundy","claret":"burgundy","maroon":"burgundy",
+    "dusty rose":"rose","rose pink":"rose","blush rose":"rose","pale rose":"rose",
+    "blush pink":"pink","hot pink":"pink","baby pink":"pink","pale pink":"pink",
+    "millennial pink":"pink","dusty pink":"pink","dusty mauve":"mauve",
+    "light dusty rose":"rose","dark dusty rose":"rose","deep dusty blue":"navy",
+    "raspberry":"burgundy","cranberry":"burgundy","mulberry":"burgundy","eggplant":"purple",
+    "plum":"purple","blush":"pink","burnt orange":"orange","deep orange":"orange","rust orange":"orange",
+    "rust":"brown","terracotta":"brown","terracotta orange":"brown","burnt sienna":"brown",
+    "coral":"coral","salmon":"coral","peach":"pink","apricot":"pink","melon":"pink",
+    // purples / lavenders
+    "deep purple":"purple","soft purple":"purple","warm purple":"purple","dusty purple":"purple",
+    "lavender":"purple","lilac":"purple","violet":"purple","dusty lavender":"purple",
+    // browns / neutrals
+    "cognac brown":"brown","chocolate brown":"brown","coffee brown":"brown",
+    "warm brown":"brown","camel brown":"camel","dark brown":"brown","medium brown":"brown",
+    "light brown":"brown","chestnut":"brown","walnut":"brown","hazel":"brown",
+    "cognac":"brown","mocha":"brown","coffee":"brown","chocolate":"brown",
+    "caramel":"brown","butterscotch":"brown","toffee":"brown",
+    "copper":"brown","bronze":"gold","amber":"gold","ochre":"gold","mustard":"gold",
+    "saffron":"gold","honey":"gold","straw":"gold",
+    // whites / ivories
+    "warm white":"white","off white":"white","antique white":"ivory","soft white":"white",
+    "pearl white":"white","bright white":"white","ecru":"ivory","cream":"ivory","nude":"ivory","sand":"beige",
+    "clay":"beige",
+    // golds
+    "rose gold":"gold","champagne gold":"champagne","pale gold":"gold","warm gold":"gold",
+    // misc
+    "turquoise":"teal","aqua":"teal","cyan":"teal","fuchsia":"pink","magenta":"pink",
+    "midnight blue":"navy","pewter":"grey","gunmetal":"charcoal",
+  };
+
   const COLOR_PAIRINGS = {
-    black:    ["white","ivory","grey","navy","burgundy"],
-    white:    ["navy","black","grey","camel","dusty rose"],
-    grey:     ["white","navy","black","burgundy","camel"],
-    gray:     ["white","navy","black","burgundy","camel"],
-    navy:     ["white","ivory","grey","camel","champagne"],
-    blue:     ["white","grey","khaki","tan","beige"],
-    ivory:    ["navy","black","camel","champagne","grey"],
-    champagne:["navy","black","burgundy","ivory","gold"],
-    burgundy: ["grey","navy","white","ivory","camel"],
-    camel:    ["white","navy","black","grey","burgundy"],
-    brown:    ["beige","ivory","cream","olive","tan"],
-    red:      ["white","navy","black","grey"],
-    pink:     ["grey","white","navy","beige","ivory"],
-    rose:     ["grey","ivory","navy","champagne"],
-    mauve:    ["grey","ivory","champagne","navy"],
-    green:    ["white","beige","khaki","brown"],
-    teal:     ["white","navy","ivory","grey"],
-    gold:     ["black","navy","ivory","white"],
-    silver:   ["black","navy","grey","white","ivory"],
+    black:     ["white","ivory","grey","camel","burgundy","champagne"],
+    white:     ["navy","black","grey","camel","dusty rose","burgundy"],
+    grey:      ["white","navy","black","burgundy","camel","ivory"],
+    charcoal:  ["white","ivory","light blue","camel","rose"],
+    navy:      ["white","ivory","grey","camel","champagne","light blue"],
+    blue:      ["white","grey","khaki","tan","beige","camel"],
+    ivory:     ["navy","black","camel","champagne","grey","burgundy"],
+    champagne: ["navy","black","burgundy","ivory","gold","rose"],
+    burgundy:  ["grey","navy","white","ivory","camel","champagne"],
+    camel:     ["white","navy","black","grey","burgundy","ivory"],
+    brown:     ["beige","ivory","cream","olive","tan","camel"],
+    red:       ["white","navy","black","grey","ivory"],
+    pink:      ["grey","white","navy","beige","ivory","champagne"],
+    rose:      ["grey","ivory","navy","champagne","white"],
+    mauve:     ["grey","ivory","champagne","navy","white"],
+    green:     ["white","beige","khaki","brown","camel"],
+    olive:     ["white","camel","brown","ivory","tan"],
+    sage:      ["white","ivory","camel","blush","grey"],
+    mint:      ["white","navy","grey","blush","ivory"],
+    teal:      ["white","navy","ivory","grey","camel"],
+    gold:      ["black","navy","ivory","white","burgundy"],
+    silver:    ["black","navy","grey","white","ivory"],
+    purple:    ["white","grey","ivory","camel","black"],
+    orange:    ["white","navy","black","grey","brown"],
+    coral:     ["white","navy","grey","ivory","camel"],
+    beige:     ["white","navy","brown","camel","burgundy"],
+    tan:       ["white","navy","brown","camel","ivory"],
   };
 
   function detectCategory(text) {
@@ -238,26 +342,143 @@
       if (kws.some((kw) => lower.includes(kw))) return cat;
     return "default";
   }
+
+  // Returns the matched display string, or null. Compound colors matched first.
   function detectColor(text) {
-    const lower = text.toLowerCase();
-    return COLORS.find((c) => lower.includes(c)) || null;
+    if (!text) return null;
+    const lower = text.toLowerCase().replace(/[^a-z\s]/g, " ");
+    for (const c of COLOR_LIST) {
+      // Whole-word boundary check so "red" doesn't match "shredded"
+      const re = new RegExp(`(?:^|\\s)${c.replace(/\s+/g, "\\s+")}(?:\\s|$)`);
+      if (re.test(lower)) return c;
+    }
+    return null;
   }
+
+  // Map a display color name to the canonical key used in COLOR_PAIRINGS
+  function normalizeColor(color) {
+    return COLOR_CANONICAL[color] || color;
+  }
+
+  // Convert rgb(r,g,b) CSS color → nearest named color string
+  function cssColorToName(cssColor) {
+    const m = cssColor.match(/rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)/);
+    if (!m) return null;
+    const r = +m[1] / 255, g = +m[2] / 255, b = +m[3] / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const s = max === min ? 0 : l < 0.5 ? (max - min) / (max + min) : (max - min) / (2 - max - min);
+    if (l < 0.10) return "black";
+    if (l > 0.90 && s < 0.12) return "white";
+    if (s < 0.10) {
+      if (l < 0.30) return "charcoal";
+      if (l < 0.55) return "grey";
+      return "light grey";
+    }
+    let h = 0;
+    if (max !== min) {
+      const d = max - min;
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+      else if (max === g) h = ((b - r) / d + 2) / 6;
+      else h = ((r - g) / d + 4) / 6;
+    }
+    h = Math.round(h * 360);
+    if (h < 15  || h >= 345) return l > 0.65 ? "pink"    : "red";
+    if (h < 25)               return l > 0.55 ? "peach"   : "brown";
+    if (h < 45)               return l > 0.65 ? "peach"   : "orange";
+    if (h < 65)               return l > 0.60 ? "gold"    : "mustard";
+    if (h < 80)               return "olive";
+    if (h < 150)              return l > 0.65 ? "mint"    : "green";
+    if (h < 175)              return "teal";
+    if (h < 195)              return l > 0.65 ? "light blue" : "blue";
+    if (h < 230)              return l > 0.50 ? "sky blue"  : "blue";
+    if (h < 255)              return "navy";
+    if (h < 280)              return "purple";
+    if (h < 310)              return l > 0.65 ? "lavender"  : "purple";
+    if (h < 330)              return l > 0.65 ? "pink"      : "mauve";
+    return "rose";
+  }
+
+  // Try to read color from the active/selected color swatch in the DOM
+  function detectColorFromSwatch() {
+    const swatchSelectors = [
+      "[aria-selected='true']",
+      "[class*='selected'][class*='color']",
+      "[class*='active'][class*='color']",
+      "[class*='swatch'][class*='selected']",
+      "[class*='color-swatch'][class*='active']",
+      "[class*='ColorSwatch'][class*='selected']",
+      "[data-selected='true'][class*='swatch']",
+    ];
+    for (const sel of swatchSelectors) {
+      for (const el of document.querySelectorAll(sel)) {
+        // Prefer aria-label / title text first
+        const label = el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("data-color") || "";
+        if (label) {
+          const found = detectColor(label);
+          if (found) return found;
+        }
+        // Fall back to background-color CSS
+        const bg = el.style?.backgroundColor || window.getComputedStyle(el).backgroundColor;
+        if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)") {
+          const named = cssColorToName(bg);
+          if (named) return named;
+        }
+      }
+    }
+    return null;
+  }
+
+  // Try JSON-LD structured data (Product schema) for a color field
+  function detectColorFromStructuredData() {
+    for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        const parsed = JSON.parse(el.textContent);
+        const nodes  = Array.isArray(parsed) ? parsed : [parsed];
+        for (const node of nodes) {
+          const candidates = [
+            node.color,
+            node.offers?.color,
+            node.hasVariant?.color,
+          ].filter(Boolean);
+          for (const val of candidates) {
+            const found = detectColor(String(val));
+            if (found) return found;
+          }
+        }
+      } catch { /* skip malformed JSON */ }
+    }
+    return null;
+  }
+
   function complementaryColors(color) {
-    return COLOR_PAIRINGS[color] || ["black","white","navy"];
+    if (!color) return ["black","white","navy"];
+    const key = normalizeColor(color);
+    return COLOR_PAIRINGS[key] || COLOR_PAIRINGS[COLOR_CANONICAL[key]] || ["black","white","navy"];
   }
+
   function searchUrl(query, color, budgetId) {
     const q = color ? `${color} ${query}` : query;
     return ADAPTER.searchUrl(q, budgetId);
   }
+
   function getProductInfo() {
     const title      = ADAPTER.getTitle();
     const breadcrumb = ADAPTER.getBreadcrumb();
-    const selColor   = ADAPTER.getColor();
-    const fullText   = title + " " + breadcrumb;
+    const adapterColor = ADAPTER.getColor();
+    const fullText   = `${title} ${breadcrumb}`;
+
+    // Priority chain: adapter DOM selector → structured data → swatch CSS → full text scan
+    let color = null;
+    if (adapterColor) color = detectColor(adapterColor) || adapterColor.toLowerCase().trim();
+    if (!color)       color = detectColorFromStructuredData();
+    if (!color)       color = detectColorFromSwatch();
+    if (!color)       color = detectColor(fullText);
+
     return {
       title,
       category: detectCategory(fullText),
-      color: selColor?.toLowerCase() || detectColor(title),
+      color,
     };
   }
 
