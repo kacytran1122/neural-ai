@@ -211,37 +211,21 @@ function buildGeminiPrompt({ overall, colorHarmony, compatibility, verdict, dete
   return lines.join("\n");
 }
 
-function callGeminiRecommend(payload) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return Promise.resolve(null);
-
-  const body = JSON.stringify({
-    contents: [{ parts: [{ text: buildGeminiPrompt(payload) }] }],
-    generationConfig: { maxOutputTokens: 160, temperature: 0.75 },
-  });
-
+function geminiRequest(body, apiKey) {
   return new Promise((resolve, reject) => {
     const req = https.request(
       {
         hostname: "generativelanguage.googleapis.com",
         path: `/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Content-Length": Buffer.byteLength(body),
-        },
+        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
       },
       (res) => {
         let data = "";
         res.on("data", (chunk) => (data += chunk));
         res.on("end", () => {
-          try {
-            const parsed = JSON.parse(data);
-            const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
-            resolve(text?.trim() || null);
-          } catch {
-            reject(new Error("Gemini returned invalid JSON"));
-          }
+          try { resolve({ status: res.statusCode, parsed: JSON.parse(data) }); }
+          catch { reject(new Error("Gemini returned invalid JSON")); }
         });
       },
     );
@@ -250,6 +234,30 @@ function callGeminiRecommend(payload) {
     req.write(body);
     req.end();
   });
+}
+
+async function callGeminiRecommend(payload) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: buildGeminiPrompt(payload) }] }],
+    generationConfig: { maxOutputTokens: 160, temperature: 0.75 },
+  });
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const retryDelay = 30000;
+    if (attempt > 0) await new Promise((r) => setTimeout(r, retryDelay));
+    const { status, parsed } = await geminiRequest(body, apiKey);
+    if (status === 429) {
+      console.log(`[gemini] 429 rate limit — ${attempt === 0 ? `retrying in ${retryDelay / 1000}s` : "giving up"}`);
+      continue;
+    }
+    const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) console.log(`[gemini] status=${status} body=${JSON.stringify(parsed).slice(0, 300)}`);
+    return text?.trim() || null;
+  }
+  return null;
 }
 
 // GET /api/geoip — server-side IP geolocation fallback (used when browser geolocation is blocked)
