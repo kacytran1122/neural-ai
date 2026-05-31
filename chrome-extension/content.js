@@ -1008,6 +1008,15 @@
     injectButton();
     interceptBuyButtons();
 
+    // Auto-show onboarding on first visit to a product page (no saved prefs yet)
+    const prefs = getPrefs();
+    if (!prefs.gender || !prefs.budget) {
+      showOnboarding((gender, budget, skin) => {
+        savePrefs(gender, budget, skin);
+        renderPanel(gender, budget, skin);
+      });
+    }
+
     const observer = new MutationObserver(() => {
       injectButton();
       interceptBuyButtons();
