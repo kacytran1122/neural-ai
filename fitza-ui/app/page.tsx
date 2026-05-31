@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSession } from "next-auth/react"
-import { Camera, HelpCircle, Sparkles, Upload } from "lucide-react"
+import { ArrowRight, Camera, HelpCircle, Sparkles, Upload } from "lucide-react"
 import Link from "next/link"
 
 type Detection = {
@@ -986,29 +986,47 @@ export default function Page() {
                 Fitza scores your outfit in real-time, breaks down what works and what doesn&apos;t, and tells you exactly how to fix it. No stylist. No second-guessing.
               </p>
 
-              <div className="flex flex-col items-start gap-4">
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    onClick={() => setShowConsentModal(true)}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
-                  >
-                    Try Fitza Free
-                  </button>
+              <div className="flex flex-col items-start gap-6">
+                {/* Primary CTA */}
+                <button
+                  onClick={() => setShowConsentModal(true)}
+                  className="group inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-white px-7 py-3.5 text-base font-semibold text-black transition hover:bg-sky-100 active:scale-95"
+                >
+                  Try Fitza Free
+                  <ArrowRight size={16} className="transition group-hover:translate-x-0.5" />
+                </button>
+
+                {/* Feature cards */}
+                <div className="flex flex-col gap-3 sm:flex-row">
                   <Link
                     href="/generate"
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-sky-400/50 bg-sky-400/10 px-6 py-3 font-semibold text-sky-300 transition hover:bg-sky-400/20"
+                    className="group flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/5 px-5 py-3.5 backdrop-blur-sm transition hover:border-sky-400/40 hover:bg-sky-400/5"
                   >
-                    <Sparkles size={16} />
-                    Generate an Outfit
+                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-400/15 text-sky-300">
+                      <Sparkles size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white">Generate an Outfit</p>
+                      <p className="text-xs text-white/40">Describe it, Fitza renders it</p>
+                    </div>
+                    <ArrowRight size={14} className="ml-1 shrink-0 text-white/20 transition group-hover:translate-x-0.5 group-hover:text-sky-300" />
                   </Link>
+
                   <Link
                     href="/wardrobe"
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/20 bg-white/5 px-6 py-3 font-semibold text-white/70 transition hover:bg-white/10 hover:text-white"
+                    className="group flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/5 px-5 py-3.5 backdrop-blur-sm transition hover:border-violet-400/40 hover:bg-violet-400/5"
                   >
-                    <Upload size={16} />
-                    Visualize My Wardrobe
+                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-400/15 text-violet-300">
+                      <Upload size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white">Visualize My Wardrobe</p>
+                      <p className="text-xs text-white/40">Upload clothes, get AI looks</p>
+                    </div>
+                    <ArrowRight size={14} className="ml-1 shrink-0 text-white/20 transition group-hover:translate-x-0.5 group-hover:text-violet-300" />
                   </Link>
                 </div>
+
                 <button
                   onClick={() => setShowExtGuide(true)}
                   className="cursor-pointer text-sm text-white/45 transition hover:text-white/80"
