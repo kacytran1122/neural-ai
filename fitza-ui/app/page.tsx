@@ -987,7 +987,7 @@ export default function Page() {
               </p>
 
               <div className="relative flex flex-wrap items-start gap-3">
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col items-start gap-3">
                   <button
                     onClick={() => setShowConsentModal(true)}
                     className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
