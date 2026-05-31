@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useSession } from "next-auth/react"
 import { Camera, HelpCircle, Sparkles } from "lucide-react"
 
 type Detection = {
@@ -12,7 +13,6 @@ type Detection = {
   h: number
   color: string
   clothingColor?: string
-  angle?: number   // OBB rotation in radians; when set, x/y is the centre point
 }
 
 type WeatherData = {
@@ -22,7 +22,6 @@ type WeatherData = {
   icon: string
   city: string
   configured: boolean
-  available?: boolean
 }
 
 type LocationData = {
@@ -58,32 +57,32 @@ type AnalyzeResponse = {
 
 const RECOMMENDATION_BANK: Record<string, string[]> = {
   harmony_low: [
-    "Colour harmony is the piece to improve first. Repeat one visible colour from your top. Echo it in your shoes, belt, or bag to pull the look together.",
+    "Colour harmony is the piece to improve first. Repeat one visible colour from your top — echo it in your shoes, belt, or bag to pull the look together.",
     "Your palette is competing with itself. Anchor the outfit with one neutral (white, beige, or grey) and keep accent colours to two at most.",
-    "Try a tonal approach: different shades of the same hue instantly lift colour harmony without needing a full outfit change.",
+    "Try a tonal approach — different shades of the same hue instantly lift colour harmony without needing a full outfit change.",
     "The colours clash slightly. A classic fix: match your shoe colour to one item already in the outfit to create a visual loop.",
   ],
   compat_low: [
-    "Item compatibility is holding the look back. Keep silhouettes in the same family. If one piece is relaxed, soften the rest to match.",
-    "Your pieces are speaking different style languages. Pick one clear vibe, casual, smart-casual, or formal, and dress every item to it.",
-    "Proportions are slightly off. An oversized top pairs best with slim or tapered bottoms, and vice versa. Try balancing the volumes.",
+    "Item compatibility is holding the look back. Keep silhouettes in the same family — if one piece is relaxed, soften the rest to match.",
+    "Your pieces are speaking different style languages. Pick one clear vibe — casual, smart-casual, or formal — and dress every item to it.",
+    "Proportions are slightly off. An oversized top pairs best with slim or tapered bottoms, and vice versa — try balancing the volumes.",
     "Mixing too many textures at once can clash. Let one textured piece lead and keep everything else clean and simple around it.",
   ],
   both_low: [
     "Start with a clean base: one neutral top (white, grey, or navy) plus well-fitting dark jeans covers most contexts and scores well.",
     "Strip back to two pieces you know work together, then add a third only if it shares at least one colour or silhouette quality with the others.",
-    "When in doubt, go monochromatic. Head-to-toe in one colour or close tones reads as intentional and scores high on both metrics.",
+    "When in doubt, go monochromatic — head-to-toe in one colour or close tones reads as intentional and scores high on both metrics.",
   ],
   good: [
-    "Solid coordination. A single tonal accessory, like a bag, watch, or scarf, in a colour already in your outfit would tie it together further.",
+    "Solid coordination. A single tonal accessory — bag, watch, or scarf — in a colour already in your outfit would tie it together further.",
     "Good balance. To sharpen it, check proportions: a cropped top with high-waisted bottoms or a tucked shirt creates intentional structure.",
-    "Looking cohesive. The next lever is fit. Even well-matched pieces fall flat when the sizing is a touch off.",
-    "Well put together. One finishing detail, like a clean leather belt or minimal jewellery, often closes the gap between good and great.",
+    "Looking cohesive. The next lever is fit — even well-matched pieces fall flat when the sizing is a touch off.",
+    "Well put together. One finishing detail — a clean leather belt or minimal jewellery — often closes the gap between good and great.",
   ],
   strong: [
-    "Strong look overall. One detail, like a belt, minimal jewellery, or clean shoes, often pushes a great outfit to memorable.",
+    "Strong look overall. One detail — a belt, minimal jewellery, or clean shoes — often pushes a great outfit to memorable.",
     "Your colour harmony and compatibility are both in great shape. Texture contrast is the next move: try matte against a subtle sheen.",
-    "Excellent coordination. Wear it with confidence. That's the last piece the outfit needs.",
+    "Excellent coordination. Wear it with confidence — that's the last piece the outfit needs.",
     "This look scores well because every piece earns its place. Next time, try one unexpected accent colour to give it a signature edge.",
   ],
 }
@@ -107,11 +106,6 @@ function selectRecommendation(score: OutfitScore, seen: Set<string>): string | n
   return available[Math.floor(Math.random() * available.length)]
 }
 
-const CREDENTIALS: Record<string, string> = {
-  wearefitzaai: "wearefitzaai",
-  wearecustomers: "wearecustomers",
-}
-
 const tabs = ["home", "features", "impact", "about"] as const
 const LOCAL_API_BASE = "http://localhost:3001"
 const DEPLOYED_API_BASE = "https://neural-ai-api.onrender.com"
@@ -131,47 +125,24 @@ type CameraMode = (typeof cameraModes)[number]["value"]
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
 
-const DEBUG_PALETTE: Record<string, string> = {
-  person:    "#00ffff",
-  torso:     "#ff2222",
-  left_arm:  "#00ff44",
-  right_arm: "#ffff00",
-  left_leg:  "#ff00ff",
-  right_leg: "#ff8800",
-  top:       "#00ff44",
-  bottom:    "#ff00ff",
-}
-
-const boostSaturation = (hex: string, factor = 2.2): string => {
-  const n = parseInt(hex.slice(1), 16)
-  const r = (n >> 16) / 255, g = ((n >> 8) & 0xff) / 255, b = (n & 0xff) / 255
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min
-  if (d === 0) return hex  // achromatic — nothing to boost
-  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
-  const s = Math.min(1, (d / max) * factor)
-  const c = max * s, x = c * (1 - Math.abs(h % 2 - 1)), m = max - c
-  const [r2, g2, b2] = h < 1 ? [c,x,0] : h < 2 ? [x,c,0] : h < 3 ? [0,c,x] : h < 4 ? [0,x,c] : h < 5 ? [x,0,c] : [c,0,x]
-  const ch = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, "0")
-  return `#${ch(r2)}${ch(g2)}${ch(b2)}`
-}
-
 const normalizeDetections = (result: AnalyzeResponse) => {
   const imageWidth = result.image?.width || MAX_ANALYSIS_FRAME_SIZE
   const imageHeight = result.image?.height || MAX_ANALYSIS_FRAME_SIZE
 
   return (result.detections ?? [])
     .map((box) => {
-      // OBB boxes store x/y as the segment centre — skip AABB edge-clamping.
-      const obb = box.angle !== undefined
-      const x = obb ? (Number(box.x) || 0) : clamp(Number(box.x) || 0, 0, imageWidth - 1)
-      const y = obb ? (Number(box.y) || 0) : clamp(Number(box.y) || 0, 0, imageHeight - 1)
-      const w = obb ? (Number(box.w) || 0) : clamp(Number(box.w) || 0, 1, imageWidth - x)
-      const h = obb ? (Number(box.h) || 0) : clamp(Number(box.h) || 0, 1, imageHeight - y)
+      const x = clamp(Number(box.x) || 0, 0, imageWidth - 1)
+      const y = clamp(Number(box.y) || 0, 0, imageHeight - 1)
+      const w = clamp(Number(box.w) || 0, 1, imageWidth - x)
+      const h = clamp(Number(box.h) || 0, 1, imageHeight - y)
 
       return {
         ...box,
         confidence: clamp(Number(box.confidence) || 0, 0, 1),
-        x, y, w, h,
+        x,
+        y,
+        w,
+        h,
         color: box.color || (box.label === "person" ? "#38bdf8" : "#f97316"),
       }
     })
@@ -193,6 +164,13 @@ const isCameraModeDisabled = (mode: CameraMode, isPhone: boolean | null) => {
 }
 
 export default function Page() {
+  const { data: session } = useSession()
+  const userIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    userIdRef.current = (session?.user as { id?: string })?.id ?? null
+  }, [session])
+
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -207,8 +185,6 @@ export default function Page() {
   const lastSpokenScore = useRef<number>(0)
   const scoreOverallRef = useRef<number>(0)
   const scoringGraceRef = useRef<number>(0)
-  const httpFailRef = useRef<number>(0)
-  const debugColorsRef = useRef(false)
   const recommendationLockedUntilRef = useRef<number>(0)
   const weatherRef = useRef<WeatherData | null>(null)
   const locationRef = useRef<LocationData | null>(null)
@@ -235,8 +211,6 @@ export default function Page() {
   const [isScoring, setIsScoring] = useState(false)
   const [scoringProgress, setScoringProgress] = useState(0)
   const [analysisError, setAnalysisError] = useState("")
-  const [debugColors, setDebugColors] = useState(false)
-  const [ultralyticsMissing, setUltralyticsMissing] = useState(false)
   const [apiStatus, setApiStatus] = useState<"connecting" | "ready" | "error">("connecting")
   const [cameraMode, setCameraMode] = useState<CameraMode>("environment")
   const [isPhone, setIsPhone] = useState<boolean | null>(null)
@@ -252,14 +226,9 @@ export default function Page() {
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
   // const [showExtensionModal, setShowExtensionModal] = useState(false)
   // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
-  const [showShoppingModal, setShowShoppingModal] = useState(false)
+  const [showComingSoon, setShowComingSoon] = useState(false)
   const [showConsentModal, setShowConsentModal] = useState(false)
   const [tutorialStep, setTutorialStep] = useState(0)
-
-  const [currentUser, setCurrentUser] = useState<string | null>(null)
-  const [loginUsername, setLoginUsername] = useState("")
-  const [loginPassword, setLoginPassword] = useState("")
-  const [loginError, setLoginError] = useState("")
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -330,7 +299,6 @@ export default function Page() {
   }, [])
 
   const applyAnalysisResult = useCallback((result: AnalyzeResponse, boxes: Detection[]) => {
-    httpFailRef.current = 0
     currentDetections.current = boxes
     if (!boxes.length) renderBoxes.current = []
     if (!renderBoxes.current.length) renderBoxes.current = boxes
@@ -343,7 +311,7 @@ export default function Page() {
     if (result.score.overall <= 0) {
       if (scoringWindowRef.current) {
         scoringGraceRef.current += 1
-        if (scoringGraceRef.current >= 10) {
+        if (scoringGraceRef.current >= 4) {
           scoringWindowRef.current = null
           scoringGraceRef.current = 0
           setIsScoring(false)
@@ -459,8 +427,12 @@ export default function Page() {
       const formData = new FormData()
       formData.append("image", blob, "camera-frame.jpg")
 
+      const headers: HeadersInit = {}
+      if (userIdRef.current) headers["x-user-id"] = userIdRef.current
+
       const response = await fetch(`${API_BASE}/api/analyze`, {
         method: "POST",
+        headers,
         body: formData,
         cache: "no-store",
         signal: controller.signal,
@@ -474,51 +446,48 @@ export default function Page() {
 
       const result = (await response.json()) as AnalyzeResponse
       const boxes = result.personDetected ? normalizeDetections(result) : []
-      applyAnalysisResult(result, boxes)
-    } catch {
-      httpFailRef.current += 1
 
-      if (scoringWindowRef.current) {
-        // During an active scoring window, HTTP errors should not kill the window.
-        // The score-0 grace in applyAnalysisResult handles teardown when the person
-        // steps out of frame. Only kill the window after a very long run of failures
-        // (8 consecutive ≈ 6 s) so a brief server hiccup doesn't abort a valid score.
-        if (httpFailRef.current >= 8) {
-          scoringWindowRef.current = null
-          scoringGraceRef.current = 0
-          setIsScoring(false)
-          setScoringProgress(0)
-          setFitContext("Position full outfit in frame")
-          setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
-        } else {
-          setAnalysisError("Connection slow — retrying…")
-        }
+      const SHIRT_LABELS = new Set(["top", "torso", "left_shoulder", "right_shoulder", "left_forearm", "right_forearm"])
+      const PANTS_LABELS = new Set(["bottom", "left_thigh", "right_thigh", "left_shin", "right_shin"])
+      const hasShirt = boxes.some(b => SHIRT_LABELS.has(b.label))
+      const hasPants = boxes.some(b => PANTS_LABELS.has(b.label))
+      if (!hasShirt || !hasPants) {
+        applyAnalysisResult(
+          {
+            ...result,
+            score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Show top and bottom" },
+            fitContext: hasShirt ? "Step back — need to see pants too" : "Position full outfit in frame",
+          },
+          boxes.filter(b => b.label === "person"),
+        )
       } else {
-        // Outside the scoring window: warn after 4 failures, stay there until recovery.
-        if (httpFailRef.current < 4) {
-          setAnalysisError("Connection slow — retrying…")
-        } else {
-          if (httpFailRef.current === 4) {
-            currentDetections.current = []
-            renderBoxes.current = []
-            analysisImageSize.current = null
-            displayedScore.current = null
-            scoreOverallRef.current = 0
-            setIsScoring(false)
-            setScoringProgress(0)
-            window.speechSynthesis?.cancel()
-            setDetections([])
-            setScore({
-              overall: 0,
-              colorHarmony: 0,
-              compatibility: 0,
-              verdict: "Waiting for full outfit",
-            })
-            setShowRecommendation(false)
-            setFitContext("Position full outfit in frame")
-          }
-          setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
-        }
+        applyAnalysisResult(result, boxes)
+      }
+    } catch {
+      scoringGraceRef.current += 1
+      if (scoringGraceRef.current < 4) {
+        setAnalysisError("Connection slow — retrying…")
+      } else {
+        currentDetections.current = []
+        renderBoxes.current = []
+        analysisImageSize.current = null
+        displayedScore.current = null
+        scoreOverallRef.current = 0
+        scoringWindowRef.current = null
+        scoringGraceRef.current = 0
+        setIsScoring(false)
+        setScoringProgress(0)
+        window.speechSynthesis?.cancel()
+        setDetections([])
+        setScore({
+          overall: 0,
+          colorHarmony: 0,
+          compatibility: 0,
+          verdict: "Waiting for full outfit",
+        })
+        setShowRecommendation(false)
+        setFitContext("Position full outfit in frame")
+        setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
       }
     } finally {
       window.clearTimeout(timeout)
@@ -564,44 +533,18 @@ export default function Page() {
         y: lerp(prev.y, target.y, 0.12),
         w: lerp(prev.w, target.w, 0.12),
         h: lerp(prev.h, target.h, 0.12),
-        angle: target.angle !== undefined
-          ? lerp(prev.angle ?? target.angle, target.angle, 0.12)
-          : undefined,
       }
     })
 
     smoothBoxes.forEach((box) => {
-      const sx = offsetX + (box.x + cropX) * coverScale
-      const sy = offsetY + (box.y + cropY) * coverScale
-      const sw = box.w * coverScale
-      const sh = box.h * coverScale
+      const x = offsetX + (box.x + cropX) * coverScale
+      const y = offsetY + (box.y + cropY) * coverScale
+      const w = box.w * coverScale
+      const h = box.h * coverScale
 
-      const debugColor = debugColorsRef.current ? (DEBUG_PALETTE[box.label] ?? "#ffffff") : null
-      ctx.strokeStyle = debugColor ?? ((box.label !== "person" && box.clothingColor) ? boostSaturation(box.clothingColor) : box.color)
+      ctx.strokeStyle = (box.label !== "person" && box.clothingColor) ? box.clothingColor : box.color
       ctx.lineWidth = 4
-
-      let labelX: number
-      let labelY: number
-
-      if (box.angle !== undefined) {
-        // OBB — sx/sy is the centre; rotate the canvas to draw a limb-aligned rect.
-        const ang = box.angle
-        const hw = sw / 2, hh = sh / 2
-        ctx.save()
-        ctx.translate(sx, sy)
-        ctx.rotate(ang)
-        ctx.strokeRect(-hw, -hh, sw, sh)
-        ctx.restore()
-        // Derive the OBB's screen-space AABB top-left for label placement.
-        const aabbHW = Math.abs(hw * Math.cos(ang)) + Math.abs(hh * Math.sin(ang))
-        const aabbHH = Math.abs(hh * Math.cos(ang)) + Math.abs(hw * Math.sin(ang))
-        labelX = sx - aabbHW
-        labelY = Math.max(0, sy - aabbHH - 32)
-      } else {
-        ctx.strokeRect(sx, sy, sw, sh)
-        labelX = sx
-        labelY = Math.max(0, sy - 32)
-      }
+      ctx.strokeRect(x, y, w, h)
 
       const label =
         box.label === "person"
@@ -611,15 +554,16 @@ export default function Page() {
       const hasColorSwatch = !!box.clothingColor
       const swatchW = hasColorSwatch ? 18 : 0
       const bgW = Math.max(178, label.length * 8 + 24 + swatchW + (hasColorSwatch ? 8 : 0))
+      const labelTop = Math.max(0, y - 32)
 
       ctx.fillStyle = "rgba(0, 0, 0, 0.76)"
-      ctx.fillRect(labelX, labelY, bgW, 32)
+      ctx.fillRect(x, labelTop, bgW, 32)
 
       if (hasColorSwatch) {
         const swatchSize = 14
-        const swatchX = labelX + 10
-        const swatchY = labelY + (32 - swatchSize) / 2
-        ctx.fillStyle = debugColor ?? boostSaturation(box.clothingColor!)
+        const swatchX = x + 10
+        const swatchY = labelTop + (32 - swatchSize) / 2
+        ctx.fillStyle = box.clothingColor!
         ctx.fillRect(swatchX, swatchY, swatchSize, swatchSize)
         ctx.strokeStyle = "rgba(255,255,255,0.45)"
         ctx.lineWidth = 1
@@ -628,7 +572,7 @@ export default function Page() {
 
       ctx.fillStyle = "#e0f2fe"
       ctx.font = "600 14px Arial"
-      ctx.fillText(label, labelX + 12 + swatchW, Math.max(20, labelY + 21))
+      ctx.fillText(label, x + 12 + swatchW, Math.max(20, y - 11))
     })
 
     renderBoxes.current = smoothBoxes
@@ -772,8 +716,6 @@ export default function Page() {
 
           backendReachable = true
           if (res.ok) {
-            const data = await res.json().catch(() => null)
-            if (data?.ultralytics === false) setUltralyticsMissing(true)
             setApiStatus("ready")
             setAnalysisError("")
             return
@@ -789,7 +731,7 @@ export default function Page() {
         setApiStatus("error")
         setAnalysisError(
           backendReachable
-            ? "ML model is still loading. This can take a few minutes on first run. Reload when ready."
+            ? "ML model is still loading — this can take a few minutes on first run. Reload when ready."
             : "Could not reach Fitza AI. Make sure the backend is running on port 3001."
         )
       }
@@ -895,11 +837,6 @@ export default function Page() {
     syncActiveTab()
   }, [syncActiveTab])
 
-  useEffect(() => {
-    const saved = localStorage.getItem("fitza_user")
-    if (saved && CREDENTIALS[saved]) setCurrentUser(saved)
-  }, [])
-
   function advanceTutorial() {
     setTutorialStep((s) => {
       const next = s + 1
@@ -914,79 +851,6 @@ export default function Page() {
   function skipTutorial() {
     localStorage.setItem("fitza_tutorial_seen", "1")
     setTutorialStep(0)
-  }
-
-  function handleLogin(e: React.FormEvent) {
-    e.preventDefault()
-    if (CREDENTIALS[loginUsername] === loginPassword) {
-      setCurrentUser(loginUsername)
-      localStorage.setItem("fitza_user", loginUsername)
-      setLoginError("")
-    } else {
-      setLoginError("Incorrect username or password.")
-    }
-  }
-
-  function handleLogout() {
-    setCurrentUser(null)
-    localStorage.removeItem("fitza_user")
-    setEntered(false)
-  }
-
-  if (!currentUser) {
-    return (
-      <div className="relative h-screen w-screen overflow-hidden text-white">
-        <video autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover">
-          <source src="/fashion.mp4" type="video/mp4" />
-        </video>
-        <div className="absolute inset-0 bg-black/65" />
-
-        <div className="relative z-10 flex h-full flex-col items-center justify-center px-4">
-          <p className="mb-8 text-2xl font-bold tracking-wide">FITZA AI</p>
-          <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0a0a0a]/90 p-8 shadow-2xl backdrop-blur-sm">
-            <h2 className="mb-1 text-lg font-bold">Sign in</h2>
-            <p className="mb-6 text-sm text-white/50">Enter your credentials to continue.</p>
-
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-white/50">Username</label>
-                <input
-                  type="text"
-                  value={loginUsername}
-                  onChange={(e) => setLoginUsername(e.target.value)}
-                  className="w-full rounded-lg border border-white/15 bg-white/5 px-4 py-3 text-sm text-white placeholder-white/30 outline-none focus:border-sky-400/50 focus:ring-1 focus:ring-sky-400/30"
-                  placeholder="Enter username"
-                  autoComplete="username"
-                  autoFocus
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-white/50">Password</label>
-                <input
-                  type="password"
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  className="w-full rounded-lg border border-white/15 bg-white/5 px-4 py-3 text-sm text-white placeholder-white/30 outline-none focus:border-sky-400/50 focus:ring-1 focus:ring-sky-400/30"
-                  placeholder="Enter password"
-                  autoComplete="current-password"
-                />
-              </div>
-
-              {loginError && (
-                <p className="text-sm text-red-400">{loginError}</p>
-              )}
-
-              <button
-                type="submit"
-                className="w-full rounded-full bg-sky-400 py-3 font-semibold text-black transition hover:bg-sky-300"
-              >
-                Sign In
-              </button>
-            </form>
-          </div>
-        </div>
-      </div>
-    )
   }
 
   if (!entered) {
@@ -1125,12 +989,6 @@ export default function Page() {
                 </button>
               ))}
             </div>
-            <button
-              onClick={handleLogout}
-              className="rounded-full border border-white/20 px-4 py-1.5 text-xs font-semibold text-white/60 transition hover:border-white/40 hover:text-white"
-            >
-              Sign Out
-            </button>
           </div>
         </div>
 
@@ -1150,24 +1008,26 @@ export default function Page() {
               </p>
 
               <div className="relative flex flex-wrap gap-3">
-                {currentUser === "wearefitzaai" && (
-                  <button
-                    onClick={() => setShowConsentModal(true)}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
-                  >
-                    Try Fitza
-                  </button>
-                )}
                 <button
-                  onClick={() => setShowShoppingModal(true)}
-                  className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-6 py-3 font-semibold transition ${
-                    currentUser === "wearecustomers"
-                      ? "bg-white text-black hover:bg-sky-100"
-                      : "border border-white/30 text-white hover:bg-white/10"
-                  }`}
+                  onClick={() => setShowConsentModal(true)}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
+                >
+                  Try Fitza
+                </button>
+                <button
+                  onClick={() => {
+                    setShowComingSoon(true)
+                    setTimeout(() => setShowComingSoon(false), 3000)
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
                 >
                   Shopping with Fitza
                 </button>
+                {showComingSoon && (
+                  <div className="absolute -bottom-12 left-0 rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold text-sky-200 backdrop-blur-sm ring-1 ring-white/15">
+                    Coming Soon. Stay tuned!
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1256,58 +1116,6 @@ export default function Page() {
             </div>
           </div>
         </div>
-
-        {showShoppingModal && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm"
-            onClick={() => setShowShoppingModal(false)}
-          >
-            <div
-              className="relative flex w-full max-w-md flex-col rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                onClick={() => setShowShoppingModal(false)}
-                className="absolute right-5 top-5 text-white/40 transition hover:text-white"
-              >
-                ✕
-              </button>
-
-              <h2 className="mb-2 text-xl font-bold">Shopping with Fitza</h2>
-              <p className="mb-6 text-sm leading-6 text-white/60">
-                Get instant outfit match suggestions while you browse Amazon. The Fitza extension finds pieces that complement what you are already viewing.
-              </p>
-
-              <ol className="mb-8 space-y-5">
-                {[
-                  ["Install the extension", "Add Fitza to Chrome from the Web Store in one click. No sign-in required."],
-                  ["Browse Amazon clothing", "Open any clothing product page on Amazon as you normally would."],
-                  ["Click the Fitza button", "A button appears near the Add to Cart area. Click it to open the outfit panel."],
-                  ["Add items to your Amazon cart", "Accept a suggestion and Fitza opens Amazon search so you can add the item directly to your cart."],
-                ] .map(([step, desc], i) => (
-                  <li key={step} className="flex gap-4">
-                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-300">
-                      {i + 1}
-                    </span>
-                    <span className="text-sm leading-6 text-white/80">
-                      <strong className="block text-white">{step}</strong>
-                      {desc}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-
-              <a
-                href="https://chromewebstore.google.com/detail/fitza-outfit-match/dkdkfhgdkgkcfhapbfonfleliapleboc?pli=1"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block rounded-full bg-sky-400 px-6 py-3 text-center font-semibold text-black transition hover:bg-sky-300"
-              >
-                Add Fitza to Chrome
-              </a>
-            </div>
-          </div>
-        )}
 
         {showConsentModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
@@ -1435,18 +1243,6 @@ export default function Page() {
           </div>
         </div>
 
-        <div className="mt-2">
-          <button
-            type="button"
-            onClick={() => { const v = !debugColors; setDebugColors(v); debugColorsRef.current = v }}
-            className={`w-full rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-              debugColors ? "bg-yellow-400 text-black" : "cursor-pointer text-white/60 hover:bg-white/10 hover:text-white"
-            }`}
-          >
-            {debugColors ? "Debug colours: ON" : "Debug colours: OFF"}
-          </button>
-        </div>
-
         <div className="flex flex-wrap gap-2">
           <span className="rounded-full bg-white/12 px-3 py-1 text-sm">
             {apiStatus === "connecting"
@@ -1454,7 +1250,7 @@ export default function Page() {
               : score.overall > 0
                 ? "Full outfit detected"
                 : score.verdict === "Top only visible"
-                  ? "Top only. Step back"
+                  ? "Top only — step back"
                   : detections.length
                     ? "Person detected"
                     : score.verdict === "One person at a time"
@@ -1574,14 +1370,6 @@ export default function Page() {
         <WeatherBox weather={weather} />
       </div>
 
-      {ultralyticsMissing && (
-        <div className="absolute bottom-5 left-4 md:bottom-8 md:left-6">
-          <p className="text-xs font-bold text-red-500">
-            ⚠ ultralytics not installed — running in fallback mode
-          </p>
-        </div>
-      )}
-
       {tutorialStep > 0 && (() => {
         const STEPS = [
           {
@@ -1698,10 +1486,6 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
         <p className="text-[10px] leading-5 text-white/40">
           Add <span className="font-mono text-white/60">OPENWEATHER_API_KEY</span> to backend .env
         </p>
-      ) : weather.available === false ? (
-        <p className="text-[10px] leading-5 text-white/40" title={weather.description}>
-          Weather unavailable — key may still be activating
-        </p>
       ) : (
         <>
           <div className="flex items-center gap-2">
@@ -1717,9 +1501,9 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
               {weather.temp !== null ? `${weather.temp}°` : "--"}
             </span>
           </div>
-          <p className="mt-1 truncate text-[11px] capitalize text-white/65">{weather.description || ""}</p>
+          <p className="mt-1 truncate text-[11px] capitalize text-white/65">{weather.description || "—"}</p>
           <p className="mt-0.5 text-[11px] text-sky-200">
-            🌧 {weather.rainPercent !== null ? `${weather.rainPercent}% rain` : "n/a"}
+            🌧 {weather.rainPercent !== null ? `${weather.rainPercent}% rain` : "—"}
           </p>
         </>
       )}
