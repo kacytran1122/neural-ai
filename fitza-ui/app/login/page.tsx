@@ -1,8 +1,30 @@
 "use client"
 
 import { signIn } from "next-auth/react"
-import { useState } from "react"
+import { useCallback, useState } from "react"
 import { useRouter } from "next/navigation"
+
+type Challenge = { a: number; op: "+" | "-" | "×"; b: number; answer: number }
+
+function makeChallenge(): Challenge {
+  const ops = ["+", "-", "×"] as const
+  const op = ops[Math.floor(Math.random() * ops.length)]
+  let a: number, b: number, answer: number
+  if (op === "+") {
+    a = Math.floor(Math.random() * 15) + 2
+    b = Math.floor(Math.random() * 15) + 2
+    answer = a + b
+  } else if (op === "-") {
+    a = Math.floor(Math.random() * 15) + 8
+    b = Math.floor(Math.random() * (a - 1)) + 1
+    answer = a - b
+  } else {
+    a = Math.floor(Math.random() * 9) + 2
+    b = Math.floor(Math.random() * 9) + 2
+    answer = a * b
+  }
+  return { a, op, b, answer }
+}
 
 export default function LoginPage() {
   const router = useRouter()
@@ -10,18 +32,44 @@ export default function LoginPage() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
-  const [isHuman, setIsHuman] = useState(false)
-  const [humanError, setHumanError] = useState(false)
+
+  const [challenge, setChallenge] = useState<Challenge>(makeChallenge)
+  const [captchaInput, setCaptchaInput] = useState("")
+  const [captchaError, setCaptchaError] = useState("")
+  const [captchaSolved, setCaptchaSolved] = useState(false)
+
+  const refreshChallenge = useCallback(() => {
+    setChallenge(makeChallenge())
+    setCaptchaInput("")
+    setCaptchaError("")
+    setCaptchaSolved(false)
+  }, [])
+
+  function handleCaptchaChange(val: string) {
+    setCaptchaInput(val)
+    setCaptchaError("")
+    if (val.trim() === String(challenge.answer)) {
+      setCaptchaSolved(true)
+    } else {
+      setCaptchaSolved(false)
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!isHuman) {
-      setHumanError(true)
+
+    if (!captchaSolved) {
+      if (!captchaInput.trim()) {
+        setCaptchaError("Please solve the challenge.")
+      } else {
+        setCaptchaError("Incorrect answer. Try again.")
+        refreshChallenge()
+      }
       return
     }
+
     setLoading(true)
     setError("")
-    setHumanError(false)
 
     const result = await signIn("credentials", {
       username,
@@ -32,6 +80,7 @@ export default function LoginPage() {
     if (result?.error) {
       setError("Incorrect username or password.")
       setLoading(false)
+      refreshChallenge()
     } else {
       router.push("/")
     }
@@ -65,6 +114,7 @@ export default function LoginPage() {
                 autoFocus
               />
             </div>
+
             <div>
               <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-white/50">
                 Password
@@ -79,35 +129,54 @@ export default function LoginPage() {
               />
             </div>
 
-            <label
-              className={`flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 transition select-none ${
-                humanError
+            {/* Human challenge */}
+            <div
+              className={`rounded-lg border px-4 py-3 transition ${
+                captchaError
                   ? "border-red-500/60 bg-red-500/10"
-                  : isHuman
+                  : captchaSolved
                   ? "border-sky-400/50 bg-sky-400/10"
-                  : "border-white/15 bg-white/5 hover:border-white/30"
+                  : "border-white/15 bg-white/5"
               }`}
             >
-              <div
-                className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded border-2 transition ${
-                  isHuman ? "border-sky-400 bg-sky-400" : humanError ? "border-red-400" : "border-white/40"
-                }`}
-              >
-                {isHuman && (
-                  <svg className="h-3 w-3 text-black" viewBox="0 0 12 12" fill="none">
-                    <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wide text-white/50">
+                  Verify you&rsquo;re human
+                </span>
+                <button
+                  type="button"
+                  onClick={refreshChallenge}
+                  className="text-xs text-white/30 hover:text-white/60 transition"
+                  title="New challenge"
+                >
+                  ↻ refresh
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="flex-shrink-0 rounded-md bg-white/10 px-3 py-2 font-mono text-sm font-bold text-white tracking-widest">
+                  {challenge.a} {challenge.op} {challenge.b} =
+                </span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  value={captchaInput}
+                  onChange={(e) => handleCaptchaChange(e.target.value)}
+                  placeholder="?"
+                  className={`w-20 rounded-md border bg-white/5 px-3 py-2 text-center font-mono text-sm text-white placeholder-white/30 outline-none focus:ring-1 transition ${
+                    captchaSolved
+                      ? "border-sky-400/60 focus:border-sky-400 focus:ring-sky-400/30"
+                      : captchaError
+                      ? "border-red-400/60 focus:border-red-400 focus:ring-red-400/30"
+                      : "border-white/15 focus:border-sky-400/50 focus:ring-sky-400/30"
+                  }`}
+                />
+                {captchaSolved && (
+                  <span className="text-sky-400 text-lg">✓</span>
                 )}
               </div>
-              <input
-                type="checkbox"
-                className="sr-only"
-                checked={isHuman}
-                onChange={(e) => { setIsHuman(e.target.checked); setHumanError(false) }}
-              />
-              <span className="text-sm text-white/70">I am not a robot</span>
-            </label>
-            {humanError && <p className="text-sm text-red-400">Please confirm you are human.</p>}
+            </div>
+            {captchaError && <p className="text-sm text-red-400">{captchaError}</p>}
 
             {error && <p className="text-sm text-red-400">{error}</p>}
 
