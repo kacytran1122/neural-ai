@@ -1,58 +1,108 @@
-# Fitza — AI Outfit Scorer
+# Fitza AI — Real-Time Outfit Scorer
 
-Fitza is a real-time AI outfit analyzer. Point your camera at yourself and Fitza scores your color harmony, item compatibility, and fit — live in the browser. A companion **Chrome extension** suggests matching pieces while you shop on Amazon, SHEIN, and Walmart.
+Fitza is a real-time AI outfit analyzer. Point your camera at yourself and Fitza scores your color harmony and item compatibility live in the browser. Generate outfit ideas with AI, visualize your wardrobe, and get smarter shopping suggestions with the companion Chrome extension.
 
 ---
 
-## Using the App
+## Access & Login
+
+Fitza supports both **guest** and **logged-in** use.
+
+| | Guest | Logged In |
+|---|---|---|
+| Live outfit scanner | 3 free scans | Unlimited |
+| Chrome extension | ✓ | ✓ |
+| Outfit Generator | — | ✓ |
+| Wardrobe Visualizer | — | ✓ |
+
+### Logging In
+
+Visit `/login` or click **Log in** in the top-right corner of the landing page.
+
+| Field | Value |
+|---|---|
+| Username | `fitzaai` |
+| Password | `fitzaai` |
+
+A **math challenge** (e.g. `7 × 8 =`) must be solved before submitting — this verifies you are human. Click **↻ refresh** to get a new question if needed.
+
+Prefer to stay as a guest? Click **Continue as Guest** below the login form. Guest scans are tracked in your browser (`localStorage`) and reset when you clear site data.
+
+---
+
+## Features
 
 ### Live Outfit Check
 
-1. **Open the app** and click **Try Fitza**
-2. **Allow camera access** when the browser prompts you
-3. **Stand back** so your full outfit (head to toe) is visible in the frame
-4. Fitza will automatically detect your clothing and begin a **10-second scoring window**
-5. Your score appears once the window completes — along with a color-matched recommendation
+1. Open the app and click **Try Fitza Free**
+2. Step through the quick walkthrough (or skip it)
+3. Allow camera access when prompted
+4. Stand back so your full outfit — top **and** bottom — is visible
+5. Fitza detects your clothing and runs a **20-second scoring window**
+6. Your score (0–100) locks in at the end, along with an AI styling tip
+
+**Score breakdown:**
+- **Color harmony** — how well your colors work together (complementary, analogous, tonal)
+- **Item compatibility** — how well your pieces go together stylistically (GNN model trained on Polyvore)
 
 **Tips for best results:**
 - Stand 4–6 feet from the camera in good lighting
-- Make sure both your top and bottom are fully visible before scoring starts
-- If the score seems stuck, step out of frame and back in to reset
+- Both your top and bottom must be fully visible before scoring starts
+- Step out of frame and back in to reset the scoring window
+- A silhouette guide appears when you step in — turn green = ready to score
 
-**Bounding boxes:**
-- Colored boxes outline each detected clothing region (torso, arms, legs)
-- The box color is sampled from the clothing itself
-- Toggle **Debug colors** to switch to a fixed high-contrast palette if the colors are hard to see
+**Status messages:**
+| Message | Meaning |
+|---|---|
+| Connecting to AI… | Backend or ML server is starting up |
+| Show top and bottom | Step back until both top and bottom are in frame |
+| Reading your outfit… | 20-second scoring window in progress |
+| Connection slow — retrying… | Analyzer is temporarily busy; will recover automatically |
+| Analyzer is warming up | Server cold-start; wait ~30 s and try again |
 
-**Scoring window behavior:**
-- Fitza needs a continuous ~10 s window of full-outfit detection to commit a score
-- Stepping out of frame or partial coverage resets the window — step back in to try again
-- "Connection slow — retrying…" means the analyzer is temporarily busy; it will recover automatically
-- "Analyzer is warming up" means the server is cold-starting; wait ~30 seconds and try again
-
-**Weather context:**
-- Fitza uses your location to factor in weather when generating recommendations
-- If the weather box shows "Weather unavailable", the recommendation still works — just without weather context
-
-**Ultralytics warning:**
-- If a red ⚠ banner appears saying *ultralytics not installed*, detection is running in fallback mode with reduced accuracy. Ask your server admin to install `ultralytics` in the Python environment.
+**Guest scan limit:** After 3 scans a modal appears prompting you to log in for unlimited access.
 
 ---
 
-### Chrome Extension
+### Outfit Generator
 
-The extension shows an outfit panel on product pages so you can check if a new item matches what you already own.
+> **Login required**
+
+Describe any clothing item or full outfit in plain text — Fitza generates a photo-realistic image using Gemini AI and saves it to your wardrobe.
+
+Example prompts:
+- *A navy blue blazer with gold buttons*
+- *Floral summer dress with strappy sandals*
+- *Oversized beige hoodie with wide-leg grey joggers*
+
+---
+
+### Wardrobe Visualizer
+
+> **Login required**
+
+Upload up to 15 photos of your clothing items. Choose a style (Casual, Formal, Smart Casual…) and occasion (Work, Date Night, Outdoor…). Fitza generates 3 AI outfit combinations with illustrated renders and descriptions.
+
+---
+
+### Chrome Extension (v1.2.2)
+
+The extension shows outfit suggestions directly on product pages while you shop.
+
+**Supported sites:** Amazon · SHEIN · Temu · Walmart
 
 **Installation:**
 1. Open `chrome://extensions` in Chrome
-2. Enable **Developer mode** (toggle in the top right)
-3. Click **Load unpacked** and select the `chrome-extension/` folder from this repo
-4. Visit a product page on **Amazon**, **SHEIN**, or **Walmart** — the Fitza panel appears automatically
+2. Enable **Developer mode** (top-right toggle)
+3. Click **Load unpacked** and select the `chrome-extension/` folder
+4. Visit any clothing product page — the Fitza panel appears automatically near Add to Cart
 
 **Using the panel:**
-- The panel lists clothing items detected on the page with a color swatch
-- Click **Accept** next to any item to add it to your outfit context
-- Fitza compares the item's color to your accepted pieces and shows a compatibility note
+- Browse a product and click **Fitza: Build Your Look**
+- Choose your style preference
+- Fitza suggests color-matched pieces to complete the outfit
+
+> The extension is accessible to both guests and logged-in users.
 
 ---
 
@@ -62,7 +112,7 @@ The extension shows an outfit panel on product pages so you can check if a new i
 
 - Node.js 18+
 - Python 3.10+
-- pip: `flask pillow torch torchvision ultralytics openai-clip`
+- pip packages: `flask pillow torch torchvision ultralytics openai-clip`
 
 ### 1. Backend + ML
 
@@ -74,7 +124,7 @@ npm install
 npm start
 ```
 
-Node starts on **http://localhost:3001** and automatically spawns the Flask ML server on **http://localhost:5001**. Wait for the terminal to print `Flask ready` before opening the frontend.
+Node starts on **http://localhost:3001** and automatically spawns the Flask ML server on **http://localhost:5001**. Wait for `Flask ready` in the terminal before opening the frontend.
 
 ### 2. Frontend
 
@@ -84,11 +134,11 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:3000** and allow camera access.
+Open **http://localhost:3000** in your browser.
 
 ### Environment Variables
 
-Create a `.env` file in the `backend/` folder:
+**`backend/.env`**
 
 | Variable | Default | Description |
 |---|---|---|
@@ -96,25 +146,35 @@ Create a `.env` file in the `backend/` folder:
 | `ML_PORT` | `5001` | Flask ML server port |
 | `PYTHON_BIN` | `python` | Python executable path |
 | `RATE_LIMIT_MAX` | `120` | Max `/api/analyze` requests per minute per IP |
-| `GEMINI_API_KEY` | — | Gemini AI recommendations (required for AI suggestions) |
+| `GEMINI_API_KEY` | — | Required for AI outfit generation and recommendations |
 | `OPENWEATHERMAP_API_KEY` | — | Weather widget (optional) |
 
-> **Note:** A newly created OpenWeatherMap key can take up to 2 hours to activate. The app will show "Weather unavailable — key may still be activating" in the meantime.
+**`fitza-ui/.env.local`**
+
+| Variable | Description |
+|---|---|
+| `NEXTAUTH_SECRET` | Random secret for NextAuth JWT signing (any long random string) |
+| `NEXTAUTH_URL` | Full URL of the frontend (e.g. `http://localhost:3000`) |
+| `AUTH_USERNAME` | Override login username (default: `fitzaai`) |
+| `AUTH_PASSWORD` | Override login password (default: `fitzaai`) |
+| `NEXT_PUBLIC_API_URL` | Backend URL (defaults to `http://localhost:3001` locally) |
+
+> A newly created OpenWeatherMap key can take up to 2 hours to activate. The weather widget will show "Locating…" in the meantime.
 
 ---
 
 ## Architecture
 
 ```
-fitza-ui/          Next.js frontend  (camera UI, live scoring overlay)
-backend/           Node.js/Express   (API, rate limiting, Flask process manager)
-ml/                Python/Flask      (YOLOv8 detection, pose estimation, outfit scoring)
-chrome-extension/  Chrome MV3        (shopping-site outfit suggestion panel)
+fitza-ui/          Next.js 16 frontend  (camera UI, auth, live scoring overlay)
+backend/           Node.js / Express    (API gateway, rate limiting, Flask manager)
+ml/                Python / Flask       (YOLOv8 detection, pose estimation, scoring)
+chrome-extension/  Chrome MV3           (shopping-site outfit suggestion panel)
 ```
 
 **Request flow:**
 ```
-Browser camera → fitza-ui → backend (Node) → Flask ML server → score JSON back
+Browser camera → fitza-ui → backend (Node) → Flask ML server → score JSON → browser
 ```
 
 ---
@@ -122,12 +182,13 @@ Browser camera → fitza-ui → backend (Node) → Flask ML server → score JSO
 ## How Scoring Works
 
 1. **Person detection** — YOLOv8 locates you in the frame
-2. **Pose estimation** — keypoints guide clothing crop regions for the torso, arms, and legs
+2. **Pose estimation** — keypoints define clothing crop regions for the torso, arms, and legs
 3. **Coverage check** — both a top and bottom must be visible before scoring starts
 4. **Color extraction** — background and skin tones are excluded; the dominant clothing color is sampled per region
-5. **Color harmony** — scores complementary and analogous color relationships across your items
-6. **Item compatibility** — a GNN trained on Polyvore outfit data predicts whether the pieces work together
-7. **Scoring window** — scores accumulate over ~10 s; a grace period prevents flicker when detection briefly drops
+5. **Color harmony** — scores complementary and analogous color relationships across all visible items
+6. **Item compatibility** — a graph neural network trained on Polyvore outfit data predicts whether the pieces work together
+7. **Scoring window** — scores accumulate over 20 seconds; a 4-frame grace period prevents flicker when detection briefly drops
+8. **Recommendation** — after the window closes, Gemini AI generates a personalized styling tip based on the exact score, items detected, and local weather
 
 ---
 
@@ -135,7 +196,9 @@ Browser camera → fitza-ui → backend (Node) → Flask ML server → score JSO
 
 Configured for **Render** via `render.yaml`:
 
-- `neural-ai-api` — Docker service (Node + Python ML)
-- `neural-ai-web` — Node service (Next.js frontend)
+| Service | Type | Description |
+|---|---|---|
+| `neural-ai-api` | Docker | Node.js + Python ML (backend + Flask) |
+| `neural-ai-web` | Node | Next.js frontend |
 
-Set `NEXT_PUBLIC_API_URL` in the frontend service environment to the deployed backend URL.
+Set `NEXT_PUBLIC_API_URL` in the frontend service environment to point to the deployed backend URL.
