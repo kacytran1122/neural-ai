@@ -130,32 +130,26 @@ function callFlaskAnalyzer(imagePath) {
   });
 }
 
-// --- Simple per-IP rate limiter for the analyze endpoint ---
+// --- Scan limit: guests get 3 total per IP, logged-in users are unlimited ---
 
-const analyzeRateLimit = (() => {
-  const hits = new Map();
-  const WINDOW_MS = 60_000;
-  const MAX_REQ = 30;
+const guestScanCounts = new Map(); // ip -> count
+const GUEST_MAX_SCANS = 3;
 
-  setInterval(() => {
-    const now = Date.now();
-    for (const [ip, times] of hits) {
-      if (times.every((t) => now - t >= WINDOW_MS)) hits.delete(ip);
-    }
-  }, WINDOW_MS);
+const analyzeRateLimit = (req, res, next) => {
+  const userId = req.headers["x-user-id"];
+  if (userId) return next(); // logged-in: unlimited
 
-  return (req, res, next) => {
-    const ip = req.ip || req.socket?.remoteAddress || "unknown";
-    const now = Date.now();
-    const recent = (hits.get(ip) || []).filter((t) => now - t < WINDOW_MS);
-    if (recent.length >= MAX_REQ) {
-      return res.status(429).json({ error: "Too many requests. Please wait before scanning again." });
-    }
-    recent.push(now);
-    hits.set(ip, recent);
-    next();
-  };
-})();
+  const ip = req.ip || req.socket?.remoteAddress || "unknown";
+  const count = guestScanCounts.get(ip) || 0;
+  if (count >= GUEST_MAX_SCANS) {
+    return res.status(429).json({
+      error: "You've used your 3 free scans. Log in to scan unlimited times.",
+      scanLimitReached: true,
+    });
+  }
+  guestScanCounts.set(ip, count + 1);
+  next();
+};
 
 // --- Weather proxy (OpenWeatherMap) ---
 

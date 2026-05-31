@@ -228,6 +228,8 @@ export default function Page() {
   // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
   const [showComingSoon, setShowComingSoon] = useState(false)
   const [showConsentModal, setShowConsentModal] = useState(false)
+  const [tutorialStep, setTutorialStep] = useState(0)
+  const [scanLimitReached, setScanLimitReached] = useState(false)
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -439,8 +441,12 @@ export default function Page() {
 
       if (!response.ok) {
         const details = await response.json().catch(() => null)
+        if (response.status === 429 && details?.scanLimitReached) {
+          setScanLimitReached(true)
+          return
+        }
         const serverError = details?.error || details?.message || ""
-        throw new Error(serverError.toLowerCase().includes("log in") ? "Fitza analyzer is updating. Please try again in a moment." : serverError || `Analyzer returned ${response.status}`)
+        throw new Error(serverError || `Analyzer returned ${response.status}`)
       }
 
       const result = (await response.json()) as AnalyzeResponse
@@ -831,6 +837,18 @@ export default function Page() {
     syncActiveTab()
   }, [syncActiveTab])
 
+  useEffect(() => {
+    if (entered) setTutorialStep(1)
+  }, [entered])
+
+  function advanceTutorial() {
+    setTutorialStep((s) => (s >= 5 ? 0 : s + 1))
+  }
+
+  function skipTutorial() {
+    setTutorialStep(0)
+  }
+
   if (!entered) {
     return (
       <div className="relative h-screen w-screen overflow-hidden text-white">
@@ -1164,7 +1182,7 @@ export default function Page() {
         </div>
       )}
 
-      <section className="absolute left-4 top-4 w-[calc(100%-2rem)] rounded-lg border border-white/15 bg-black/55 p-4 backdrop-blur md:left-6 md:top-6 md:w-80">
+      <section className={`absolute left-4 top-4 w-[calc(100%-2rem)] rounded-lg border bg-black/55 p-4 backdrop-blur md:left-6 md:top-6 md:w-80 transition-shadow duration-300 ${tutorialStep === 2 ? "z-[45] border-sky-400/70 shadow-[0_0_0_3px_rgba(56,189,248,0.35)]" : "border-white/15"}`}>
         <div className="mb-3 flex items-center justify-between">
           <div>
             <p className="text-xs uppercase text-sky-300">Live styling</p>
@@ -1263,7 +1281,7 @@ export default function Page() {
         )}
       </section>
 
-      <section className="absolute bottom-5 left-4 right-4 rounded-lg border border-white/15 bg-black/65 p-4 backdrop-blur md:bottom-8 md:left-auto md:right-8 md:w-96">
+      <section className={`absolute bottom-5 left-4 right-4 rounded-lg border bg-black/65 p-4 backdrop-blur md:bottom-8 md:left-auto md:right-8 md:w-96 transition-shadow duration-300 ${tutorialStep === 3 || tutorialStep === 4 ? "z-[45] border-sky-400/70 shadow-[0_0_0_3px_rgba(56,189,248,0.35)]" : "border-white/15"}`}>
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
             <p className="text-xs uppercase text-sky-300">{fitContext}</p>
@@ -1342,6 +1360,122 @@ export default function Page() {
         <LocationBox location={location} />
         <WeatherBox weather={weather} />
       </div>
+
+      {/* ── Tutorial overlay ─────────────────────────────────────────── */}
+      {tutorialStep > 0 && (() => {
+        const STEPS = [
+          {
+            title: "Welcome to Live Outfit Check",
+            body: "You're now in scoring mode. We'll walk you through 3 things in about 20 seconds.",
+            cta: "Start Tour",
+            tip: null,
+            spotlightCamera: false,
+            tooltipPos: "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2",
+          },
+          {
+            title: "Step 1 — Camera controls",
+            body: "Switch between Selfie and Back camera here. Use the Crop Zone buttons to adjust the portrait slice — 9∶16 for a tall phone shot, 3∶4 for most others.",
+            cta: "Next",
+            tip: "☝️ The highlighted panel above",
+            spotlightCamera: false,
+            tooltipPos: "top-[58%] left-1/2 -translate-x-1/2",
+          },
+          {
+            title: "Step 2 — Frame your full outfit",
+            body: "Stand 4–6 feet back so your top and bottom are both visible from head to toe. Fitza won't start scoring until your whole outfit is in frame.",
+            cta: "Next",
+            tip: "👆 Stand in the centre of the frame",
+            spotlightCamera: true,
+            tooltipPos: "top-[58%] left-1/2 -translate-x-1/2",
+          },
+          {
+            title: "Step 3 — Your outfit score",
+            body: "Once your full outfit is detected, a 20-second scoring window begins. Your overall score out of 100, color harmony, and item compatibility appear here.",
+            cta: "Next",
+            tip: "👇 The highlighted panel below",
+            spotlightCamera: false,
+            tooltipPos: "top-[28%] left-1/2 -translate-x-1/2",
+          },
+          {
+            title: "Step 4 — Get a styling tip",
+            body: "After scoring completes, tap the ⓘ button to hear a personalised recommendation — it reads aloud and appears as text.",
+            cta: "Let's go",
+            tip: "👇 The pulsing button below",
+            spotlightCamera: false,
+            tooltipPos: "top-[28%] left-1/2 -translate-x-1/2",
+          },
+        ]
+
+        const step = STEPS[tutorialStep - 1]
+
+        return (
+          <>
+            <div className="fixed inset-0 z-40 bg-black/72" onClick={advanceTutorial} />
+
+            {step.spotlightCamera && (
+              <div className="pointer-events-none fixed inset-0 z-[45] flex items-center justify-center">
+                <div className="h-[55%] w-[38%] rounded-lg border-2 border-sky-400/80 shadow-[0_0_30px_rgba(56,189,248,0.25)]" />
+              </div>
+            )}
+
+            <div
+              className={`fixed z-50 w-[min(300px,calc(100vw-2rem))] rounded-2xl border border-white/15 bg-[#0d0d0d]/95 p-6 shadow-2xl backdrop-blur-md ${step.tooltipPos}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-sky-300">
+                {tutorialStep} / {STEPS.length}
+              </p>
+              <h3 className="mb-2 text-base font-bold text-white">{step.title}</h3>
+              <p className="text-sm leading-6 text-white/70">{step.body}</p>
+              {step.tip && (
+                <p className="mt-2 text-sm font-semibold text-sky-300">{step.tip}</p>
+              )}
+              <div className="mt-5 flex gap-2">
+                <button
+                  onClick={advanceTutorial}
+                  className="flex-1 rounded-full bg-sky-400 py-2.5 text-sm font-semibold text-black transition hover:bg-sky-300"
+                >
+                  {step.cta}
+                </button>
+                {tutorialStep < STEPS.length && (
+                  <button
+                    onClick={skipTutorial}
+                    className="rounded-full border border-white/20 px-4 py-2.5 text-sm font-semibold text-white/45 transition hover:text-white"
+                  >
+                    Skip
+                  </button>
+                )}
+              </div>
+            </div>
+          </>
+        )
+      })()}
+
+      {/* ── Scan limit modal (guests only) ───────────────────────────── */}
+      {scanLimitReached && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl">
+            <h2 className="mb-2 text-xl font-bold">Free scans used up</h2>
+            <p className="mb-6 text-sm leading-6 text-white/60">
+              You&apos;ve used your 3 free scans. Log in to scan unlimited times.
+            </p>
+            <div className="flex gap-3">
+              <a
+                href="/login"
+                className="flex-1 rounded-full bg-sky-400 py-3 text-center font-semibold text-black transition hover:bg-sky-300"
+              >
+                Log In
+              </a>
+              <button
+                onClick={() => { setScanLimitReached(false); setEntered(false) }}
+                className="flex-1 rounded-full border border-white/25 py-3 font-semibold text-white transition hover:bg-white/10"
+              >
+                Go Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   )
 }
