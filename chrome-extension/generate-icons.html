@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Fitza — Generate Extension Icons</title>
+  <title>Fitza - Generate Extension Icons</title>
   <style>
     body { background:#0a0a0a; color:#fff; font-family:Arial,sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; gap:24px; }
     h1  { font-size:18px; letter-spacing:1px; color:#38bdf8; }
@@ -26,23 +26,24 @@
   </div>
 
   <script>
-    var SVG = `<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="64" height="64" rx="18" fill="url(#bg)"/>
-  <path d="M25.3 14H38.7L44.7 18.4L53 22.6L47.9 34L42.8 31.8V50H21.2V31.8L16.1 34L11 22.6L19.3 18.4L25.3 14Z" fill="url(#tux)"/>
-  <path d="M25.3 14C26.6 17.5 29 19.3 32 19.3C35 19.3 37.4 17.5 38.7 14" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
-  <rect x="27" y="20" width="10" height="26" fill="#FFFFFF" fill-opacity="0.88"/>
-  <path d="M29 21 L32 24 L35 21 L32 18 Z" fill="#D4AF37"/>
-  <path d="M25 50H39V55H25V50Z" fill="#D4AF37" fill-opacity="0.55"/>
-  <path d="M21.2 31.8L16.1 34L11 22.6L19.3 18.4L21.2 31.8Z" fill="#D4AF37" fill-opacity="0.3"/>
-  <path d="M42.8 31.8L47.9 34L53 22.6L44.7 18.4L42.8 31.8Z" fill="#D4AF37" fill-opacity="0.3"/>
-  <defs>
-    <linearGradient id="bg" x1="7" y1="4" x2="58" y2="61" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#1e293b"/><stop offset="0.55" stop-color="#0f172a"/><stop offset="1" stop-color="#020617"/>
-    </linearGradient>
-    <linearGradient id="tux" x1="13" y1="15" x2="51" y2="52" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#334155"/><stop offset="0.45" stop-color="#1e293b"/><stop offset="1" stop-color="#0f172a"/>
-    </linearGradient>
-  </defs>
+    var SVG = `<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="512" height="512" fill="white"/>
+  <path d="M256 148 L180 220 L120 512 L256 512 Z" fill="#162040"/>
+  <path d="M256 148 L332 220 L392 512 L256 512 Z" fill="#162040"/>
+  <path d="M60 180 L180 220 L162 320 L60 290 Z" fill="#1c2a52"/>
+  <path d="M452 180 L332 220 L350 320 L452 290 Z" fill="#1c2a52"/>
+  <path d="M256 148 L200 210 L180 220 L230 155 Z" fill="#243166"/>
+  <path d="M256 148 L312 210 L332 220 L282 155 Z" fill="#243166"/>
+  <rect x="232" y="148" width="48" height="200" fill="white"/>
+  <polygon points="232,148 280,148 256,200" fill="white"/>
+  <path d="M218 152 L248 164 L248 172 L218 184 Z" fill="#0f1a35"/>
+  <path d="M294 152 L264 164 L264 172 L294 184 Z" fill="#0f1a35"/>
+  <rect x="248" y="161" width="16" height="14" rx="3" fill="#162040"/>
+  <circle cx="256" cy="240" r="7" fill="#162040"/>
+  <circle cx="256" cy="278" r="7" fill="#162040"/>
+  <circle cx="256" cy="316" r="7" fill="#162040"/>
+  <rect x="120" y="490" width="136" height="22" rx="2" fill="#1c2a52"/>
+  <rect x="256" y="490" width="136" height="22" rx="2" fill="#1c2a52"/>
 </svg>`;
 
     var blob = new Blob([SVG], { type: 'image/svg+xml' });

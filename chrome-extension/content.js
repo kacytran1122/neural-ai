@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  // Module-level state — resets on each product page load
+  // Module-level state - resets on each product page load
   let currentSuggestionIndex = 0;
   let acceptedSuggestions    = []; // { label, url }
 
@@ -177,7 +177,7 @@
     { id: "deep",   label: "Deep",   hex: "#4B2716" },
   ];
 
-  // Preferred pairing colors per skin tone — leads the suggestion hints.
+  // Preferred pairing colors per skin tone - leads the suggestion hints.
   const SKIN_TONE_PALETTES = {
     fair:   ["ivory", "navy", "lavender", "sage", "champagne", "dusty rose"],
     light:  ["camel", "navy", "blush", "olive", "warm white", "coral"],
@@ -508,7 +508,8 @@
         background:rgba(251,191,36,.12); border-radius:50%; flex-shrink:0;
       }
       .fitza-info  { flex:1; min-width:0; }
-      .fitza-name  { font-size:13px; font-weight:600; color:#fff; }
+      .fitza-name  { font-size:13px; font-weight:600; color:#fff; text-decoration:none; cursor:pointer; }
+      .fitza-name:hover { text-decoration:underline; color:#38bdf8; }
       .fitza-hint  { font-size:11px; color:#fbbf24; margin-top:2px; opacity:.85; }
       .fitza-arr   { color:rgba(255,255,255,.2); font-size:14px; flex-shrink:0; }
 
@@ -671,7 +672,8 @@
         border-radius:50%; display:flex; align-items:center;
         justify-content:center; flex-shrink:0; margin-top:1px;
       }
-      .fitza-single-item .fitza-name { font-size:15px; font-weight:700; }
+      .fitza-single-item .fitza-name { font-size:15px; font-weight:700; text-decoration:none; color:#fff; }
+      .fitza-single-item .fitza-name:hover { text-decoration:underline; color:#38bdf8; }
       .fitza-single-item .fitza-hint { font-size:12px; margin-top:4px; }
 
       /* ── Fitza Cart (accepted items) ── */
@@ -852,7 +854,7 @@
         <div class="fitza-single-item">
           <span class="fitza-num">${idx + 1}</span>
           <div class="fitza-info">
-            <span class="fitza-name">${item.label}</span>
+            <a class="fitza-name" href="${url}" target="_blank" rel="noopener noreferrer">${item.label}</a>
             ${matchColor ? `<span class="fitza-hint">Try in ${matchColor}, pairs well with ${color || "this item"}</span>` : ""}
           </div>
         </div>
@@ -862,12 +864,12 @@
             🛒 Add to Cart
           </button>
           <button class="fitza-decline-btn" id="fitza-skip-btn">
-            → Skip
+            Skip
           </button>
         </div>
 
         <p class="fitza-note">
-          Tailored for formal events · Budget: ${budgetLabel} · Accepting opens ${ADAPTER.name} in a new tab so you can add the item to your cart.
+          Tailored for formal events · Budget: ${budgetLabel} · Click the item name to search on ${ADAPTER.name}. Add to Cart adds this product to your cart.
         </p>
       </div>`;
 
@@ -889,8 +891,9 @@
     });
 
     document.getElementById("fitza-accept-btn").addEventListener("click", () => {
-      // Open the item's search page on the current platform in a new tab
-      window.open(url, "_blank", "noopener,noreferrer");
+      // Add the current page product to the site's cart
+      const cartBtn = ADAPTER.getButtonAnchor();
+      if (cartBtn) cartBtn.click();
       acceptedSuggestions.push({ label: item.label, url });
       currentSuggestionIndex++;
       if (currentSuggestionIndex >= items.length) {
@@ -904,7 +907,7 @@
     document.getElementById("fitza-skip-btn").addEventListener("click", () => {
       currentSuggestionIndex++;
       if (currentSuggestionIndex >= items.length) {
-        // All suggestions reviewed — close or show confirmed if any were accepted
+        // All suggestions reviewed - close or show confirmed if any were accepted
         if (acceptedSuggestions.length > 0) {
           markDone(category, color, title);
           showConfirmed(panel, gender, category, color);
