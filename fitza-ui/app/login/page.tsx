@@ -34,12 +34,10 @@ export default function LoginPage() {
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
 
-  const [challenge, setChallenge] = useState<Challenge | null>(null)
+  const [challenge, setChallenge] = useState<Challenge | null>(() => makeChallenge())
   const [captchaInput, setCaptchaInput] = useState("")
   const [captchaError, setCaptchaError] = useState("")
   const [captchaSolved, setCaptchaSolved] = useState(false)
-
-  useEffect(() => { setChallenge(makeChallenge()) }, [])
 
   const refreshChallenge = useCallback(() => {
     setChallenge(makeChallenge())

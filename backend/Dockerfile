@@ -19,7 +19,6 @@ RUN python3 -c "from ultralytics import YOLO; YOLO('yolov8s.pt')"
 
 COPY backend ./backend
 COPY ml ./ml
-COPY item_compatibility_gnn.pth ./
 
 WORKDIR /app/backend
 
