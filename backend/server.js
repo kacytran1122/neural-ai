@@ -131,26 +131,32 @@ function callFlaskAnalyzer(imagePath) {
   });
 }
 
-// --- Scan limit: guests get 3 total per IP, logged-in users are unlimited ---
+// --- Simple per-IP rate limiter for the analyze endpoint ---
 
-const guestScanCounts = new Map(); // ip -> count
-const GUEST_MAX_SCANS = 3;
+const analyzeRateLimit = (() => {
+  const hits = new Map();
+  const WINDOW_MS = 60_000;
+  const MAX_REQ = 30;
 
-const analyzeRateLimit = (req, res, next) => {
-  const userId = req.headers["x-user-id"];
-  if (userId) return next(); // logged-in: unlimited
+  setInterval(() => {
+    const now = Date.now();
+    for (const [ip, times] of hits) {
+      if (times.every((t) => now - t >= WINDOW_MS)) hits.delete(ip);
+    }
+  }, WINDOW_MS);
 
-  const ip = req.ip || req.socket?.remoteAddress || "unknown";
-  const count = guestScanCounts.get(ip) || 0;
-  if (count >= GUEST_MAX_SCANS) {
-    return res.status(429).json({
-      error: "You've used your 3 free scans. Log in to scan unlimited times.",
-      scanLimitReached: true,
-    });
-  }
-  guestScanCounts.set(ip, count + 1);
-  next();
-};
+  return (req, res, next) => {
+    const ip = req.ip || req.socket?.remoteAddress || "unknown";
+    const now = Date.now();
+    const recent = (hits.get(ip) || []).filter((t) => now - t < WINDOW_MS);
+    if (recent.length >= MAX_REQ) {
+      return res.status(429).json({ error: "Too many requests. Please wait before scanning again." });
+    }
+    recent.push(now);
+    hits.set(ip, recent);
+    next();
+  };
+})();
 
 // --- Weather proxy (OpenWeatherMap) ---
 
@@ -249,6 +255,96 @@ function callGeminiRecommend(payload) {
     req.end();
   });
 }
+
+// --- Gemini image generation ---
+
+function callGeminiGenerateOutfit(description) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return Promise.resolve(null);
+
+  const prompt =
+    `Professional fashion product photo of: ${description}. ` +
+    "Clean white or neutral background, full item clearly visible, high detail, studio lighting.";
+
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+  });
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: "generativelanguage.googleapis.com",
+        path: `/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${apiKey}`,
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try {
+            const parsed = JSON.parse(data);
+            const parts = parsed?.candidates?.[0]?.content?.parts || [];
+            const imagePart = parts.find((p) => p.inlineData);
+            resolve(imagePart
+              ? { imageData: imagePart.inlineData.data, mimeType: imagePart.inlineData.mimeType || "image/png" }
+              : null);
+          } catch {
+            reject(new Error("Gemini image generation returned invalid JSON"));
+          }
+        });
+      }
+    );
+    req.setTimeout(45000, () => { req.destroy(); reject(new Error("Gemini image generation timed out")); });
+    req.on("error", reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+// POST /api/generate-outfit — describe clothing, get a generated image saved to DB
+app.post("/api/generate-outfit", async (req, res) => {
+  const { description, userId } = req.body || {};
+  if (!description?.trim()) return res.status(400).json({ error: "Description is required" });
+
+  try {
+    const result = await callGeminiGenerateOutfit(description.trim());
+    if (!result) return res.status(503).json({ error: "Image generation not available — GEMINI_API_KEY not configured" });
+
+    let savedId = null;
+    if (db) {
+      try {
+        const dbRes = await db.query(
+          `INSERT INTO generated_outfits (user_id, description, image_data, mime_type) VALUES ($1, $2, $3, $4) RETURNING id`,
+          [userId || null, description.trim(), result.imageData, result.mimeType]
+        );
+        savedId = dbRes.rows[0].id;
+      } catch (dbErr) {
+        console.error("DB persist error (generate-outfit):", dbErr.message);
+      }
+    }
+
+    res.json({ imageData: result.imageData, mimeType: result.mimeType, id: savedId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/generated-outfits?userId= — fetch a user's generation history
+app.get("/api/generated-outfits", async (req, res) => {
+  if (!db) return res.json([]);
+  const { userId } = req.query;
+  try {
+    const rows = await db.query(
+      `SELECT id, description, image_data, mime_type, created_at FROM generated_outfits WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20`,
+      [userId || null]
+    );
+    res.json(rows.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // GET /api/geoip — server-side IP geolocation fallback (used when browser geolocation is blocked)
 // Calls ipapi.co from the backend's own IP, cached for 1 h to avoid rate limits.
@@ -440,6 +536,19 @@ app.post(["/api/analyze", "/api/score"], analyzeRateLimit, upload.single("image"
 app.listen(PORT, () => {
   console.log(`Fitza AI backend running on http://localhost:${PORT}`);
 });
+
+if (db) {
+  db.query(`
+    CREATE TABLE IF NOT EXISTS generated_outfits (
+      id SERIAL PRIMARY KEY,
+      user_id TEXT,
+      description TEXT NOT NULL,
+      image_data TEXT,
+      mime_type TEXT DEFAULT 'image/png',
+      created_at TIMESTAMPTZ DEFAULT now()
+    )
+  `).catch((err) => console.error("DB setup error (generated_outfits):", err.message));
+}
 
 startFlaskProcess();
 waitForFlask(300000)
