@@ -3,6 +3,7 @@
 import { signIn } from "next-auth/react"
 import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 
 type Challenge = { a: number; op: "+" | "-" | "×"; b: number; answer: number }
 
@@ -187,6 +188,19 @@ export default function LoginPage() {
               {loading ? "Signing in…" : "Sign In"}
             </button>
           </form>
+
+          <div className="mt-5 text-center">
+            <p className="text-sm text-white/40">
+              No account?{" "}
+              <Link
+                href="/"
+                className="text-white/60 underline underline-offset-2 transition hover:text-white"
+              >
+                Continue as Guest
+              </Link>
+              <span className="block mt-1 text-xs text-white/25">3 free scans · extension access</span>
+            </p>
+          </div>
         </div>
       </div>
     </main>

@@ -11,7 +11,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
       async authorize(credentials: Partial<Record<"username" | "password", unknown>>) {
         if (
-          credentials.username === (process.env.AUTH_USERNAME || "wearefitzaai") &&
+          credentials.username === (process.env.AUTH_USERNAME || "fitzaai") &&
           credentials.password === (process.env.AUTH_PASSWORD || "fitzaai")
         ) {
           return { id: "fitza-shared", name: "Fitza AI", email: "team@fitza.ai" };

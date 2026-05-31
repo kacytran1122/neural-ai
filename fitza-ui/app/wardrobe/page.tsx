@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useRef, useState } from "react"
+import { useSession } from "next-auth/react"
 import { ArrowLeft, Check, Download, ImageIcon, Sparkles, Upload, X } from "lucide-react"
 import Link from "next/link"
 
@@ -37,6 +38,8 @@ function downloadImage(imageData: string, mimeType: string, name: string) {
 }
 
 export default function WardrobePage() {
+  const { data: session, status } = useSession()
+
   const [images, setImages]       = useState<{ file: File; preview: string }[]>([])
   const [style, setStyle]         = useState("Casual")
   const [occasion, setOccasion]   = useState("Any")
@@ -112,6 +115,46 @@ export default function WardrobePage() {
   }
 
   const currentStepIndex = STEPS.findIndex((s) => s.key === step)
+
+  if (status === "loading") {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-[#080808] text-white">
+        <div className="flex gap-1.5">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className="h-2 w-2 animate-bounce rounded-full bg-violet-400" style={{ animationDelay: `${i * 0.18}s` }} />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  if (!session) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-6 bg-[#080808] px-6 text-white">
+        <Upload size={40} className="text-violet-300" />
+        <div className="text-center">
+          <h1 className="text-2xl font-bold">Login required</h1>
+          <p className="mt-2 text-sm text-white/55">
+            Sign in to access the Wardrobe Visualiser and all premium features.
+          </p>
+        </div>
+        <div className="flex flex-col w-full max-w-xs gap-3">
+          <Link
+            href="/login"
+            className="block text-center rounded-full bg-violet-400 py-3 font-semibold text-black transition hover:bg-violet-300"
+          >
+            Log in
+          </Link>
+          <Link
+            href="/"
+            className="block text-center rounded-full border border-white/25 py-3 font-semibold text-white/70 transition hover:bg-white/10"
+          >
+            ← Back to Home
+          </Link>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#080808] text-white">

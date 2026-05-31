@@ -172,7 +172,7 @@ const isCameraModeDisabled = (mode: CameraMode, isPhone: boolean | null) => {
 }
 
 export default function Page() {
-  const { data: session } = useSession()
+  const { data: session, status: sessionStatus } = useSession()
   const userIdRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -238,6 +238,12 @@ export default function Page() {
   const [showConsentModal, setShowConsentModal] = useState(false)
   const [poseGuide, setPoseGuide] = useState<PoseGuide | null>(null)
   const [walkStep, setWalkStep] = useState<number | null>(null)
+
+  const GUEST_SCAN_LIMIT = 3
+  const [guestScans, setGuestScans] = useState(0)
+  const [showGuestLimitModal, setShowGuestLimitModal] = useState(false)
+
+  const isGuest = sessionStatus !== "loading" && !session
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -843,6 +849,11 @@ export default function Page() {
     syncActiveTab()
   }, [syncActiveTab])
 
+  useEffect(() => {
+    const stored = parseInt(localStorage.getItem("fitza-guest-scans") || "0", 10)
+    setGuestScans(stored)
+  }, [])
+
   const walkthroughOverlay = walkStep !== null ? (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 px-4 pb-8 backdrop-blur-sm">
       <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0a0a0a] p-6 shadow-2xl">
@@ -1076,6 +1087,16 @@ export default function Page() {
                 </button>
               ))}
             </div>
+            {isGuest ? (
+              <Link
+                href="/login"
+                className="rounded-full border border-white/25 px-4 py-1.5 text-xs font-semibold text-white/70 transition hover:border-white/50 hover:text-white"
+              >
+                Log in
+              </Link>
+            ) : session ? (
+              <span className="text-xs text-sky-300/70 font-medium">Signed in</span>
+            ) : null}
           </div>
         </div>
 
@@ -1096,13 +1117,27 @@ export default function Page() {
 
               <div className="flex flex-col items-start gap-6">
                 {/* Primary CTA */}
-                <button
-                  onClick={() => setWalkStep(0)}
-                  className="group inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-white px-7 py-3.5 text-base font-semibold text-black transition hover:bg-sky-100 active:scale-95"
-                >
-                  Try Fitza Free
-                  <ArrowRight size={16} className="transition group-hover:translate-x-0.5" />
-                </button>
+                <div className="flex flex-col gap-1.5">
+                  <button
+                    onClick={() => {
+                      if (isGuest && guestScans >= GUEST_SCAN_LIMIT) {
+                        setShowGuestLimitModal(true)
+                        return
+                      }
+                      setWalkStep(0)
+                    }}
+                    className="group inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-white px-7 py-3.5 text-base font-semibold text-black transition hover:bg-sky-100 active:scale-95"
+                  >
+                    Try Fitza Free
+                    <ArrowRight size={16} className="transition group-hover:translate-x-0.5" />
+                  </button>
+                  {isGuest && (
+                    <p className="text-xs text-white/35 pl-1">
+                      {Math.max(0, GUEST_SCAN_LIMIT - guestScans)} free scan{Math.max(0, GUEST_SCAN_LIMIT - guestScans) !== 1 ? "s" : ""} remaining ·{" "}
+                      <Link href="/login" className="underline hover:text-white/60">Log in for unlimited</Link>
+                    </p>
+                  )}
+                </div>
 
                 {/* Feature cards */}
                 <div className="flex flex-col gap-3 sm:flex-row">
@@ -1296,6 +1331,40 @@ export default function Page() {
 
         {walkthroughOverlay}
 
+        {showGuestLimitModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
+            <div className="relative w-full max-w-md rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl">
+              <button
+                onClick={() => setShowGuestLimitModal(false)}
+                className="absolute right-4 top-4 text-white/30 hover:text-white/70 transition text-xl leading-none"
+              >
+                ✕
+              </button>
+              <div className="mb-6 text-center">
+                <p className="text-5xl mb-4">🔒</p>
+                <h2 className="text-xl font-bold">You&apos;ve used your {GUEST_SCAN_LIMIT} free scans</h2>
+                <p className="mt-2 text-sm leading-6 text-white/60">
+                  Log in to unlock unlimited outfit scanning, outfit generation, and wardrobe visualisation — all free.
+                </p>
+              </div>
+              <div className="flex flex-col gap-3">
+                <Link
+                  href="/login"
+                  className="block text-center w-full rounded-full bg-sky-400 py-3 font-semibold text-black transition hover:bg-sky-300"
+                >
+                  Log in to continue
+                </Link>
+                <button
+                  onClick={() => setShowGuestLimitModal(false)}
+                  className="w-full cursor-pointer rounded-full border border-white/25 py-3 font-semibold text-white transition hover:bg-white/10"
+                >
+                  Maybe later
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {showConsentModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
             <div className="relative flex w-full max-w-md flex-col rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl">
@@ -1314,7 +1383,21 @@ export default function Page() {
 
               <div className="flex gap-3">
                 <button
-                  onClick={() => { setShowConsentModal(false); setEntered(true) }}
+                  onClick={() => {
+                    const stored = parseInt(localStorage.getItem("fitza-guest-scans") || "0", 10)
+                    if (isGuest && stored >= GUEST_SCAN_LIMIT) {
+                      setShowConsentModal(false)
+                      setShowGuestLimitModal(true)
+                      return
+                    }
+                    if (isGuest) {
+                      const newCount = stored + 1
+                      localStorage.setItem("fitza-guest-scans", String(newCount))
+                      setGuestScans(newCount)
+                    }
+                    setShowConsentModal(false)
+                    setEntered(true)
+                  }}
                   className="flex-1 cursor-pointer rounded-full bg-white py-3 font-semibold text-black transition hover:bg-sky-100"
                 >
                   Let&apos;s Go
