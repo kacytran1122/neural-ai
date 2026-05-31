@@ -687,6 +687,32 @@ app.listen(PORT, () => {
 
 if (db) {
   db.query(`
+    CREATE TABLE IF NOT EXISTS outfit_sessions (
+      id SERIAL PRIMARY KEY,
+      user_id TEXT,
+      city TEXT,
+      country TEXT,
+      weather JSONB,
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS outfit_scores (
+      id SERIAL PRIMARY KEY,
+      session_id INTEGER REFERENCES outfit_sessions(id) ON DELETE CASCADE,
+      overall INTEGER,
+      harmony INTEGER,
+      compatibility INTEGER,
+      verdict TEXT,
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS detections (
+      id SERIAL PRIMARY KEY,
+      session_id INTEGER REFERENCES outfit_sessions(id) ON DELETE CASCADE,
+      label TEXT,
+      confidence REAL,
+      clothing_color TEXT,
+      bbox JSONB,
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS generated_outfits (
       id SERIAL PRIMARY KEY,
       user_id TEXT,
@@ -694,8 +720,8 @@ if (db) {
       image_data TEXT,
       mime_type TEXT DEFAULT 'image/png',
       created_at TIMESTAMPTZ DEFAULT now()
-    )
-  `).catch((err) => console.error("DB setup error (generated_outfits):", err.message));
+    );
+  `).catch((err) => console.error("DB setup error:", err.message));
 }
 
 startFlaskProcess();
