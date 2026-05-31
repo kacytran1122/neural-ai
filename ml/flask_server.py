@@ -35,9 +35,13 @@ if __name__ == "__main__":
     load_yolo_model()
     try:
         from pose_regions import load_pose_model
-        load_pose_model()
-    except Exception:
-        pass
+        pose_model = load_pose_model()
+        if pose_model is None:
+            print("[WARN] Pose model failed to load — body-part boxes will be unavailable", flush=True)
+        else:
+            print("[OK] Pose model loaded", flush=True)
+    except Exception as e:
+        print(f"[ERROR] Pose model import failed: {e}", flush=True)
     print("Models ready.", flush=True)
     port = int(os.environ.get("ML_PORT", "5001"))
     app.run(host="127.0.0.1", port=port, threaded=True)

@@ -125,6 +125,30 @@ type CameraMode = (typeof cameraModes)[number]["value"]
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
 
+const DEBUG_PALETTE: Record<string, string> = {
+  person:    "#00ffff",
+  torso:     "#ff2222",
+  left_arm:  "#00ff44",
+  right_arm: "#ffff00",
+  left_leg:  "#ff00ff",
+  right_leg: "#ff8800",
+  top:       "#00ff44",
+  bottom:    "#ff00ff",
+}
+
+const boostSaturation = (hex: string, factor = 2.2): string => {
+  const n = parseInt(hex.slice(1), 16)
+  let r = (n >> 16) / 255, g = ((n >> 8) & 0xff) / 255, b = (n & 0xff) / 255
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min
+  if (d === 0) return hex  // achromatic — nothing to boost
+  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  const s = Math.min(1, (d / max) * factor)
+  const c = max * s, x = c * (1 - Math.abs(h % 2 - 1)), m = max - c
+  const [r2, g2, b2] = h < 1 ? [c,x,0] : h < 2 ? [x,c,0] : h < 3 ? [0,c,x] : h < 4 ? [0,x,c] : h < 5 ? [x,0,c] : [c,0,x]
+  const ch = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, "0")
+  return `#${ch(r2)}${ch(g2)}${ch(b2)}`
+}
+
 const normalizeDetections = (result: AnalyzeResponse) => {
   const imageWidth = result.image?.width || MAX_ANALYSIS_FRAME_SIZE
   const imageHeight = result.image?.height || MAX_ANALYSIS_FRAME_SIZE
@@ -179,6 +203,7 @@ export default function Page() {
   const scoreOverallRef = useRef<number>(0)
   const scoringGraceRef = useRef<number>(0)
   const httpFailRef = useRef<number>(0)
+  const debugColorsRef = useRef(false)
   const recommendationLockedUntilRef = useRef<number>(0)
   const weatherRef = useRef<WeatherData | null>(null)
   const locationRef = useRef<LocationData | null>(null)
@@ -205,6 +230,7 @@ export default function Page() {
   const [isScoring, setIsScoring] = useState(false)
   const [scoringProgress, setScoringProgress] = useState(0)
   const [analysisError, setAnalysisError] = useState("")
+  const [debugColors, setDebugColors] = useState(false)
   const [apiStatus, setApiStatus] = useState<"connecting" | "ready" | "error">("connecting")
   const [cameraMode, setCameraMode] = useState<CameraMode>("environment")
   const [isPhone, setIsPhone] = useState<boolean | null>(null)
@@ -535,7 +561,8 @@ export default function Page() {
       const w = box.w * coverScale
       const h = box.h * coverScale
 
-      ctx.strokeStyle = (box.label !== "person" && box.clothingColor) ? box.clothingColor : box.color
+      const debugColor = debugColorsRef.current ? (DEBUG_PALETTE[box.label] ?? "#ffffff") : null
+      ctx.strokeStyle = debugColor ?? ((box.label !== "person" && box.clothingColor) ? boostSaturation(box.clothingColor) : box.color)
       ctx.lineWidth = 4
       ctx.strokeRect(x, y, w, h)
 
@@ -556,7 +583,7 @@ export default function Page() {
         const swatchSize = 14
         const swatchX = x + 10
         const swatchY = labelTop + (32 - swatchSize) / 2
-        ctx.fillStyle = box.clothingColor!
+        ctx.fillStyle = debugColor ?? boostSaturation(box.clothingColor!)
         ctx.fillRect(swatchX, swatchY, swatchSize, swatchSize)
         ctx.strokeStyle = "rgba(255,255,255,0.45)"
         ctx.lineWidth = 1
@@ -1213,6 +1240,18 @@ export default function Page() {
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="mt-2">
+          <button
+            type="button"
+            onClick={() => { const v = !debugColors; setDebugColors(v); debugColorsRef.current = v }}
+            className={`w-full rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              debugColors ? "bg-yellow-400 text-black" : "cursor-pointer text-white/60 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            {debugColors ? "Debug colours: ON" : "Debug colours: OFF"}
+          </button>
         </div>
 
         <div className="flex flex-wrap gap-2">
