@@ -354,7 +354,10 @@ app.get("/api/weather", async (req, res) => {
     // Use /forecast (3-hour steps) so we get pop (probability of precipitation).
     const url = `https://api.openweathermap.org/data/2.5/forecast?lat=${latNum}&lon=${lonNum}&cnt=2&units=metric&appid=${apiKey}`;
     const { status, body } = await httpsGet(url);
-    if (status !== 200) return res.status(502).json({ error: body.message || "Weather API error" });
+    if (status !== 200) {
+      const reason = status === 401 ? "API key not yet active" : (body.message || `Weather API error (${status})`);
+      return res.json({ temp: null, description: reason, rainPercent: null, icon: "01d", city: "", configured: true, available: false });
+    }
 
     const item = body.list?.[0];
     res.json({
@@ -364,9 +367,10 @@ app.get("/api/weather", async (req, res) => {
       icon: item?.weather?.[0]?.icon ?? "01d",
       city: body.city?.name ?? "",
       configured: true,
+      available: true,
     });
   } catch (err) {
-    res.status(502).json({ error: err.message });
+    res.json({ temp: null, description: err.message, rainPercent: null, icon: "01d", city: "", configured: true, available: false });
   }
 });
 

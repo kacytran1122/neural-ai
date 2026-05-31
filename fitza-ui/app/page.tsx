@@ -21,6 +21,7 @@ type WeatherData = {
   icon: string
   city: string
   configured: boolean
+  available?: boolean
 }
 
 type LocationData = {
@@ -1378,6 +1379,10 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
       ) : weather.configured === false ? (
         <p className="text-[10px] leading-5 text-white/40">
           Add <span className="font-mono text-white/60">OPENWEATHER_API_KEY</span> to backend .env
+        </p>
+      ) : weather.available === false ? (
+        <p className="text-[10px] leading-5 text-white/40" title={weather.description}>
+          Weather unavailable — key may still be activating
         </p>
       ) : (
         <>
