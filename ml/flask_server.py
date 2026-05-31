@@ -5,7 +5,7 @@ from pathlib import Path
 ML_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ML_DIR))
 
-from analyze_outfit_light import analyze, load_yolo_model
+from analyze_outfit_light import analyze, load_yolo_model, yolo_available
 from flask import Flask, jsonify, request
 
 app = Flask(__name__)
@@ -13,7 +13,11 @@ app = Flask(__name__)
 
 @app.route("/health")
 def health():
-    return jsonify({"status": "ok"})
+    from pose_regions import _POSE_LOAD_FAILED
+    return jsonify({
+        "status": "ok",
+        "ultralytics": yolo_available() and not _POSE_LOAD_FAILED,
+    })
 
 
 @app.route("/analyze", methods=["POST"])

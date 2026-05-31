@@ -231,6 +231,7 @@ export default function Page() {
   const [scoringProgress, setScoringProgress] = useState(0)
   const [analysisError, setAnalysisError] = useState("")
   const [debugColors, setDebugColors] = useState(false)
+  const [ultralyticsMissing, setUltralyticsMissing] = useState(false)
   const [apiStatus, setApiStatus] = useState<"connecting" | "ready" | "error">("connecting")
   const [cameraMode, setCameraMode] = useState<CameraMode>("environment")
   const [isPhone, setIsPhone] = useState<boolean | null>(null)
@@ -760,6 +761,8 @@ export default function Page() {
 
           backendReachable = true
           if (res.ok) {
+            const data = await res.json().catch(() => null)
+            if (data?.ultralytics === false) setUltralyticsMissing(true)
             setApiStatus("ready")
             setAnalysisError("")
             return
@@ -1399,6 +1402,14 @@ export default function Page() {
         <LocationBox location={location} />
         <WeatherBox weather={weather} />
       </div>
+
+      {ultralyticsMissing && (
+        <div className="absolute bottom-5 left-4 md:bottom-8 md:left-6">
+          <p className="text-xs font-bold text-red-500">
+            ⚠ ultralytics not installed — running in fallback mode
+          </p>
+        </div>
+      )}
     </main>
   )
 }

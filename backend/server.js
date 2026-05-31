@@ -16,6 +16,7 @@ const FLASK_SERVER_PATH = path.join(__dirname, "..", "ml", "flask_server.py");
 const PYTHON_BIN = process.env.PYTHON_BIN || "python";
 
 let flaskReady = false;
+let ultralyticsAvailable = true;
 const FLASK_MAX_RETRIES = 10;
 let flaskRetryCount = 0;
 
@@ -73,9 +74,18 @@ function waitForFlask(maxWaitMs = 120000) {
   return new Promise((resolve, reject) => {
     function check() {
       const req = http.get(`http://127.0.0.1:${ML_PORT}/health`, (res) => {
-        res.resume();
-        if (res.statusCode === 200) return resolve();
-        schedule();
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          if (res.statusCode === 200) {
+            try {
+              const body = JSON.parse(data);
+              if (body.ultralytics === false) ultralyticsAvailable = false;
+            } catch {}
+            return resolve();
+          }
+          schedule();
+        });
       });
       req.setTimeout(1500, () => { req.destroy(); schedule(); });
       req.on("error", () => schedule());
@@ -388,7 +398,7 @@ app.get("/api/weather", async (req, res) => {
 
 app.get("/api/health", (req, res) => {
   if (!flaskReady) return res.status(503).json({ status: "warming_up", message: "ML server is loading" });
-  res.json({ status: "ok", authRequired: false, message: "Fitza AI backend is running" });
+  res.json({ status: "ok", authRequired: false, message: "Fitza AI backend is running", ultralytics: ultralyticsAvailable });
 });
 
 app.post("/api/upload", upload.single("image"), (req, res) => {

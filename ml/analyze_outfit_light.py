@@ -17,6 +17,10 @@ def clamp(value, low, high):
     return max(low, min(high, value))
 
 
+def yolo_available():
+    return not _YOLO_LOAD_FAILED
+
+
 def load_yolo_model():
     global _YOLO_MODEL, _YOLO_LOAD_FAILED
     if _YOLO_MODEL is not None:
