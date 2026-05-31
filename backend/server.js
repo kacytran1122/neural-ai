@@ -59,7 +59,7 @@ function startFlaskProcess() {
   flask.on("exit", (code) => {
     flaskReady = false;
     if (flaskRetryCount >= FLASK_MAX_RETRIES) {
-      console.error(`Flask failed ${FLASK_MAX_RETRIES} times — giving up. Restart the server to try again.`);
+      console.error(`Flask failed ${FLASK_MAX_RETRIES} times - giving up. Restart the server to try again.`);
       return;
     }
     const delay = Math.min(2000 * Math.pow(2, flaskRetryCount), 30000);
@@ -68,7 +68,7 @@ function startFlaskProcess() {
     setTimeout(() => {
       startFlaskProcess();
       waitForFlask(300000)
-        .then(() => { flaskReady = true; flaskRetryCount = 0; console.log("Flask ML server ready — analysis re-enabled."); })
+        .then(() => { flaskReady = true; flaskRetryCount = 0; console.log("Flask ML server ready - analysis re-enabled."); })
         .catch((err) => { console.error("Flask restart failed:", err.message); });
     }, delay);
   });
@@ -303,14 +303,14 @@ function callGeminiGenerateOutfit(description) {
   });
 }
 
-// POST /api/generate-outfit — describe clothing, get a generated image saved to DB
+// POST /api/generate-outfit - describe clothing, get a generated image saved to DB
 app.post("/api/generate-outfit", async (req, res) => {
   const { description, userId } = req.body || {};
   if (!description?.trim()) return res.status(400).json({ error: "Description is required" });
 
   try {
     const result = await callGeminiGenerateOutfit(description.trim());
-    if (!result) return res.status(503).json({ error: "Image generation not available — GEMINI_API_KEY not configured" });
+    if (!result) return res.status(503).json({ error: "Image generation not available - GEMINI_API_KEY not configured" });
 
     let savedId = null;
     if (db) {
@@ -331,7 +331,7 @@ app.post("/api/generate-outfit", async (req, res) => {
   }
 });
 
-// GET /api/generated-outfits?userId= — fetch a user's generation history
+// GET /api/generated-outfits?userId= - fetch a user's generation history
 app.get("/api/generated-outfits", async (req, res) => {
   if (!db) return res.json([]);
   const { userId } = req.query;
@@ -346,7 +346,7 @@ app.get("/api/generated-outfits", async (req, res) => {
   }
 });
 
-// GET /api/geoip — server-side IP geolocation fallback (used when browser geolocation is blocked)
+// GET /api/geoip - server-side IP geolocation fallback (used when browser geolocation is blocked)
 // Calls ipapi.co from the backend's own IP, cached for 1 h to avoid rate limits.
 let geoipCache = null;
 let geoipCacheTime = 0;
@@ -372,7 +372,7 @@ app.get("/api/geoip", async (req, res) => {
   }
 });
 
-// POST /api/recommend — calls Gemini with outfit context; 503 if GEMINI_API_KEY not set
+// POST /api/recommend - calls Gemini with outfit context; 503 if GEMINI_API_KEY not set
 app.post("/api/recommend", async (req, res) => {
   const { overall, colorHarmony, compatibility, verdict, detections, weather, location } = req.body || {};
   if (overall == null) return res.status(400).json({ error: "Missing outfit score data" });
@@ -385,7 +385,7 @@ app.post("/api/recommend", async (req, res) => {
   }
 });
 
-// Nominatim reverse geocoding — returns names in the local OSM language.
+// Nominatim reverse geocoding - returns names in the local OSM language.
 function nominatimReverse(lat, lon, lang) {
   return new Promise((resolve, reject) => {
     const headers = {
@@ -476,6 +476,7 @@ app.get("/api/health", (req, res) => {
 app.post("/api/upload", upload.single("image"), (req, res) => {
   if (!req.file) return res.status(400).json({ error: "No image uploaded" });
   res.json({ message: "Image uploaded successfully", filename: req.file.filename, path: req.file.path });
+  fs.unlink(req.file.path, () => {});
 });
 
 app.post(["/api/analyze", "/api/score"], analyzeRateLimit, upload.single("image"), async (req, res) => {
@@ -555,7 +556,7 @@ waitForFlask(300000)
   .then(() => {
     flaskReady = true;
     flaskRetryCount = 0;
-    console.log("Flask ML server ready — analysis enabled.");
+    console.log("Flask ML server ready - analysis enabled.");
   })
   .catch((err) => {
     console.error("Flask startup failed:", err.message);

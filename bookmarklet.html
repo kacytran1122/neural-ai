@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Fitza AI — Bookmarklet Install</title>
+  <title>Fitza AI - Bookmarklet Install</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -171,7 +171,7 @@
 <body>
   <div class="card">
     <div class="logo">✦ FITZA AI</div>
-    <h1>Outfit suggestions on Amazon — no extension needed</h1>
+    <h1>Outfit suggestions on Amazon - no extension needed</h1>
     <p class="subtitle">
       Add the Fitza bookmarklet to your browser bar. One click on any Amazon
       product page shows a matching outfit panel, instantly.
@@ -209,7 +209,7 @@
       <div class="step">
         <span class="step-num">4</span>
         <span class="step-text">
-          Click <strong>Fitza Outfit Match</strong> in your bookmarks bar — a panel slides
+          Click <strong>Fitza Outfit Match</strong> in your bookmarks bar - a panel slides
           in with 3 complementary outfit suggestions. Click any to search Amazon.
         </span>
       </div>
@@ -263,7 +263,7 @@ panel.innerHTML='<div class="fitza-head"><span class="fitza-logo">✶ FITZA AI</
 +'<div class="fitza-body"><span class="fitza-tag">Outfit Match</span>'
 +'<p class="fitza-title">You\'re viewing a <strong>'+catLbl+'</strong>'+colLbl+'.</p>'
 +'<p class="fitza-sub">Here are pieces that complement it for a complete, cohesive look:</p>'
-+'<div class="fitza-items">'+sg.map(function(s,i){var mc=i===0?cols[0]:i===1?cols[1]:null;var q=mc?mc+' '+s.query:s.query;var url='https://www.amazon.com/s?k='+encodeURIComponent(q);return'<a href="'+url+'" target="_blank" rel="noopener" class="fitza-item"><span class="fitza-num">'+(i+1)+'</span><span class="fitza-info"><span class="fitza-name">'+s.label+'</span>'+(mc?'<span class="fitza-hint">in '+mc+' — harmonises with '+(col||'your item')+'</span>':'')+'</span><span class="fitza-arr">→</span></a>';}).join('')
++'<div class="fitza-items">'+sg.map(function(s,i){var mc=i===0?cols[0]:i===1?cols[1]:null;var q=mc?mc+' '+s.query:s.query;var url='https://www.amazon.com/s?k='+encodeURIComponent(q);return'<a href="'+url+'" target="_blank" rel="noopener" class="fitza-item"><span class="fitza-num">'+(i+1)+'</span><span class="fitza-info"><span class="fitza-name">'+s.label+'</span>'+(mc?'<span class="fitza-hint">in '+mc+' - harmonises with '+(col||'your item')+'</span>':'')+'</span><span class="fitza-arr">→</span></a>';}).join('')
 +'</div><p class="fitza-note">Suggestions are based on colour harmony rules from Fitza AI. Click any item to search Amazon.</p></div>';
 document.body.appendChild(panel);
 document.getElementById('fitza-close-btn').addEventListener('click',function(){panel.classList.remove('fitza-open');panel.classList.add('fitza-close');});
