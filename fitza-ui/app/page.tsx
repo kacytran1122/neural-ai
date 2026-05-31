@@ -985,6 +985,18 @@ export default function Page() {
                 </button>
               ))}
             </div>
+            {session ? (
+              <span className="rounded-full border border-sky-400/40 px-3 py-1 text-xs font-semibold text-sky-300">
+                Signed in
+              </span>
+            ) : (
+              <a
+                href="/login"
+                className="rounded-full border border-white/25 px-4 py-1.5 text-xs font-semibold text-white/80 transition hover:bg-white/10"
+              >
+                Sign in
+              </a>
+            )}
           </div>
         </div>
 
@@ -1455,16 +1467,16 @@ export default function Page() {
       {scanLimitReached && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl">
-            <h2 className="mb-2 text-xl font-bold">Free scans used up</h2>
+            <h2 className="mb-2 text-xl font-bold">3 free scans used</h2>
             <p className="mb-6 text-sm leading-6 text-white/60">
-              You&apos;ve used your 3 free scans. Log in to scan unlimited times.
+              You&apos;ve used your 3 free scans. Sign in for unlimited scanning — or go back to the home page.
             </p>
             <div className="flex gap-3">
               <a
                 href="/login"
                 className="flex-1 rounded-full bg-sky-400 py-3 text-center font-semibold text-black transition hover:bg-sky-300"
               >
-                Log In
+                Sign In
               </a>
               <button
                 onClick={() => { setScanLimitReached(false); setEntered(false) }}
