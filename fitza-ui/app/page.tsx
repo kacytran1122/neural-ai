@@ -1023,44 +1023,76 @@ export default function Page() {
                   Try Fitza
                 </button>
                 <button
-                  onClick={() => setShowExtGuide((v) => !v)}
+                  onClick={() => setShowExtGuide(true)}
                   className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
                 >
                   🛍 Shopping with Fitza
                 </button>
+              </div>
 
-                {showExtGuide && (
-                  <div className="absolute left-0 top-full mt-3 z-20 w-80 rounded-2xl border border-white/15 bg-[#0a0a0a]/95 p-5 shadow-2xl backdrop-blur-sm">
+              {showExtGuide && (
+                <div
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
+                  onClick={() => setShowExtGuide(false)}
+                >
+                  <div
+                    className="relative w-full max-w-md rounded-3xl border border-white/15 bg-[#0d0d0d] p-8 shadow-2xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <button
                       onClick={() => setShowExtGuide(false)}
-                      className="absolute right-3 top-3 text-white/30 hover:text-white/70 transition text-lg leading-none"
+                      className="absolute right-4 top-4 text-white/30 hover:text-white/70 transition text-xl leading-none"
                     >
                       ✕
                     </button>
-                    <p className="mb-3 font-bold text-white">Fitza Chrome Extension</p>
-                    <p className="mb-4 text-sm text-white/60 leading-relaxed">
-                      Shop smarter — Fitza overlays colour-match suggestions directly on Amazon, SHEIN, Temu, and Walmart product pages.
+
+                    <div className="mb-5 flex items-center gap-3">
+                      <span className="text-3xl">🛍</span>
+                      <div>
+                        <p className="font-bold text-white text-lg">Shopping with Fitza</p>
+                        <p className="text-xs text-white/40">Chrome Extension</p>
+                      </div>
+                    </div>
+
+                    <p className="mb-6 text-sm text-white/60 leading-relaxed">
+                      Fitza overlays colour-match suggestions directly on product pages so you can build a complete outfit while you shop.
                     </p>
-                    <ol className="mb-5 space-y-2 text-sm text-white/70">
-                      <li className="flex gap-2"><span className="text-sky-400 font-bold">1.</span> Install the extension from the Chrome Web Store.</li>
-                      <li className="flex gap-2"><span className="text-sky-400 font-bold">2.</span> Open any product page on a supported site.</li>
-                      <li className="flex gap-2"><span className="text-sky-400 font-bold">3.</span> Click <span className="font-semibold text-white">Fitza: Build Your Formal Look</span> near the Add to Cart button.</li>
-                      <li className="flex gap-2"><span className="text-sky-400 font-bold">4.</span> Pick your style preferences and let Fitza suggest matching pieces.</li>
+
+                    <div className="mb-6 flex gap-2 flex-wrap">
+                      {["Amazon", "SHEIN", "Temu", "Walmart"].map((site) => (
+                        <span key={site} className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/50">
+                          {site}
+                        </span>
+                      ))}
+                    </div>
+
+                    <ol className="mb-7 space-y-3">
+                      {[
+                        "Install the extension from the Chrome Web Store.",
+                        "Go to any product page on a supported shopping site.",
+                        'Click the "Fitza: Build Your Formal Look" button near Add to Cart.',
+                        "Choose your style and let Fitza suggest colour-matched pieces.",
+                      ].map((step, i) => (
+                        <li key={i} className="flex gap-3 text-sm text-white/70">
+                          <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-400">
+                            {i + 1}
+                          </span>
+                          {step}
+                        </li>
+                      ))}
                     </ol>
+
                     <a
                       href="https://chromewebstore.google.com/detail/fitza-outfit-match/dkdkfhgdkgkcfhapbfonfleliapleboc"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center justify-center gap-2 rounded-full bg-sky-400 px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-sky-300"
+                      className="flex items-center justify-center gap-2 rounded-full bg-sky-400 px-5 py-3 text-sm font-semibold text-black transition hover:bg-sky-300"
                     >
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z"/>
-                      </svg>
-                      Add to Chrome — It&rsquo;s Free
+                      Add to Chrome, It&rsquo;s Free
                     </a>
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
 
