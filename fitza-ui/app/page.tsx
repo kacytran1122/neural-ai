@@ -144,7 +144,7 @@ const DEBUG_PALETTE: Record<string, string> = {
 
 const boostSaturation = (hex: string, factor = 2.2): string => {
   const n = parseInt(hex.slice(1), 16)
-  let r = (n >> 16) / 255, g = ((n >> 8) & 0xff) / 255, b = (n & 0xff) / 255
+  const r = (n >> 16) / 255, g = ((n >> 8) & 0xff) / 255, b = (n & 0xff) / 255
   const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min
   if (d === 0) return hex  // achromatic — nothing to boost
   const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
