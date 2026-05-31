@@ -33,46 +33,6 @@ export default function GeneratePage() {
   const { data: session, status } = useSession()
   const userId = (session?.user as { id?: string })?.id ?? undefined
 
-  if (status === "loading") {
-    return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[#0a0a0a] text-white">
-        <div className="flex gap-1.5">
-          {[0, 1, 2].map((i) => (
-            <span key={i} className="h-2 w-2 animate-bounce rounded-full bg-sky-400" style={{ animationDelay: `${i * 0.18}s` }} />
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  if (!session) {
-    return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center gap-6 bg-[#0a0a0a] px-6 text-white">
-        <Sparkles size={40} className="text-sky-300" />
-        <div className="text-center">
-          <h1 className="text-2xl font-bold">Login required</h1>
-          <p className="mt-2 text-sm text-white/55">
-            Sign in to access the Outfit Generator and all premium features.
-          </p>
-        </div>
-        <div className="flex flex-col w-full max-w-xs gap-3">
-          <Link
-            href="/login"
-            className="block text-center rounded-full bg-sky-400 py-3 font-semibold text-black transition hover:bg-sky-300"
-          >
-            Log in
-          </Link>
-          <Link
-            href="/"
-            className="block text-center rounded-full border border-white/25 py-3 font-semibold text-white/70 transition hover:bg-white/10"
-          >
-            ← Back to Home
-          </Link>
-        </div>
-      </div>
-    )
-  }
-
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
@@ -90,8 +50,8 @@ export default function GeneratePage() {
   }, [])
 
   useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
+    if (session) inputRef.current?.focus()
+  }, [session])
 
   const sendMessage = useCallback(async (text: string) => {
     const trimmed = text.trim()
@@ -150,6 +110,47 @@ export default function GeneratePage() {
       inputRef.current?.focus()
     }
   }, [loading, userId, scrollToBottom])
+
+  // ── Auth gate (after all hooks) ──────────────────────────────────────────
+  if (status === "loading") {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-[#0a0a0a] text-white">
+        <div className="flex gap-1.5">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className="h-2 w-2 animate-bounce rounded-full bg-sky-400" style={{ animationDelay: `${i * 0.18}s` }} />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  if (!session) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-6 bg-[#0a0a0a] px-6 text-white">
+        <Sparkles size={40} className="text-sky-300" />
+        <div className="text-center">
+          <h1 className="text-2xl font-bold">Login required</h1>
+          <p className="mt-2 text-sm text-white/55">
+            Sign in to access the Outfit Generator and all premium features.
+          </p>
+        </div>
+        <div className="flex flex-col w-full max-w-xs gap-3">
+          <Link
+            href="/login"
+            className="block text-center rounded-full bg-sky-400 py-3 font-semibold text-black transition hover:bg-sky-300"
+          >
+            Log in
+          </Link>
+          <Link
+            href="/"
+            className="block text-center rounded-full border border-white/25 py-3 font-semibold text-white/70 transition hover:bg-white/10"
+          >
+            ← Back to Home
+          </Link>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-screen w-screen flex-col bg-[#0a0a0a] text-white">
