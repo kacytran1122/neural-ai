@@ -264,14 +264,28 @@ def body_part_boxes(kps: np.ndarray, person_box: list, image,
             return None
 
     def _seg_det(label, p1, p2, half_w, ui_color, conf, y_skip=0.0):
-        raw = _seg_box(p1, p2, half_w)
-        box = _clamp_box(raw, iw, ih)
-        if box is None:
+        x1, y1 = p1;  x2, y2 = p2
+        seg_len = math.hypot(x2 - x1, y2 - y1)
+        if seg_len < 1:
             return
-        bx1, by1, bx2, by2 = box
+        # OBB: centre + perpendicular width + segment length + rotation.
+        # The frontend uses ctx.rotate(angle) so it draws a tight rectangle
+        # aligned to the limb rather than an axis-aligned box.
+        cx = (x1 + x2) / 2.0
+        cy = (y1 + y2) / 2.0
+        angle = math.atan2(x1 - x2, y2 - y1)   # negated dx to match canvas rotate() direction
+        # Keep AABB only for colour extraction (simpler image crop).
+        raw = _seg_box(p1, p2, half_w)
+        aabb = _clamp_box(raw, iw, ih)
+        if aabb is None:
+            return
+        bx1, by1, bx2, by2 = aabb
         det = {
             "label": label, "confidence": round(conf, 2),
-            "x": bx1, "y": by1, "w": bx2 - bx1, "h": by2 - by1,
+            "x": cx, "y": cy,          # centre of OBB
+            "w": half_w * 2.0,         # perpendicular (narrow) dimension
+            "h": seg_len,              # along-segment (long) dimension
+            "angle": angle,
             "color": ui_color,
         }
         c = _color(bx1, by1, bx2, by2, y_skip)
@@ -331,7 +345,7 @@ def body_part_boxes(kps: np.ndarray, person_box: list, image,
             sh_left  - sh_span * 0.04,   # tight horizontal — stays inside the arms
             sh_top   - sh_span * 0.06,   # small collar pad, not into the face
             sh_right + sh_span * 0.04,
-            hip_bottom + sh_span * 0.50, # generous hem pad to cover full shirt length
+            hip_bottom + sh_span * 0.10, # small hem pad below hip keypoints
         )
         box = _clamp_box(torso_raw, iw, ih)
         if box:

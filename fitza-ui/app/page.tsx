@@ -12,6 +12,7 @@ type Detection = {
   h: number
   color: string
   clothingColor?: string
+  angle?: number   // OBB rotation in radians; when set, x/y is the centre point
 }
 
 type WeatherData = {
@@ -155,18 +156,17 @@ const normalizeDetections = (result: AnalyzeResponse) => {
 
   return (result.detections ?? [])
     .map((box) => {
-      const x = clamp(Number(box.x) || 0, 0, imageWidth - 1)
-      const y = clamp(Number(box.y) || 0, 0, imageHeight - 1)
-      const w = clamp(Number(box.w) || 0, 1, imageWidth - x)
-      const h = clamp(Number(box.h) || 0, 1, imageHeight - y)
+      // OBB boxes store x/y as the segment centre — skip AABB edge-clamping.
+      const obb = box.angle !== undefined
+      const x = obb ? (Number(box.x) || 0) : clamp(Number(box.x) || 0, 0, imageWidth - 1)
+      const y = obb ? (Number(box.y) || 0) : clamp(Number(box.y) || 0, 0, imageHeight - 1)
+      const w = obb ? (Number(box.w) || 0) : clamp(Number(box.w) || 0, 1, imageWidth - x)
+      const h = obb ? (Number(box.h) || 0) : clamp(Number(box.h) || 0, 1, imageHeight - y)
 
       return {
         ...box,
         confidence: clamp(Number(box.confidence) || 0, 0, 1),
-        x,
-        y,
-        w,
-        h,
+        x, y, w, h,
         color: box.color || (box.label === "person" ? "#38bdf8" : "#f97316"),
       }
     })
@@ -552,19 +552,44 @@ export default function Page() {
         y: lerp(prev.y, target.y, 0.12),
         w: lerp(prev.w, target.w, 0.12),
         h: lerp(prev.h, target.h, 0.12),
+        angle: target.angle !== undefined
+          ? lerp(prev.angle ?? target.angle, target.angle, 0.12)
+          : undefined,
       }
     })
 
     smoothBoxes.forEach((box) => {
-      const x = offsetX + (box.x + cropX) * coverScale
-      const y = offsetY + (box.y + cropY) * coverScale
-      const w = box.w * coverScale
-      const h = box.h * coverScale
+      const sx = offsetX + (box.x + cropX) * coverScale
+      const sy = offsetY + (box.y + cropY) * coverScale
+      const sw = box.w * coverScale
+      const sh = box.h * coverScale
 
       const debugColor = debugColorsRef.current ? (DEBUG_PALETTE[box.label] ?? "#ffffff") : null
       ctx.strokeStyle = debugColor ?? ((box.label !== "person" && box.clothingColor) ? boostSaturation(box.clothingColor) : box.color)
       ctx.lineWidth = 4
-      ctx.strokeRect(x, y, w, h)
+
+      let labelX: number
+      let labelY: number
+
+      if (box.angle !== undefined) {
+        // OBB — sx/sy is the centre; rotate the canvas to draw a limb-aligned rect.
+        const ang = box.angle
+        const hw = sw / 2, hh = sh / 2
+        ctx.save()
+        ctx.translate(sx, sy)
+        ctx.rotate(ang)
+        ctx.strokeRect(-hw, -hh, sw, sh)
+        ctx.restore()
+        // Derive the OBB's screen-space AABB top-left for label placement.
+        const aabbHW = Math.abs(hw * Math.cos(ang)) + Math.abs(hh * Math.sin(ang))
+        const aabbHH = Math.abs(hh * Math.cos(ang)) + Math.abs(hw * Math.sin(ang))
+        labelX = sx - aabbHW
+        labelY = Math.max(0, sy - aabbHH - 32)
+      } else {
+        ctx.strokeRect(sx, sy, sw, sh)
+        labelX = sx
+        labelY = Math.max(0, sy - 32)
+      }
 
       const label =
         box.label === "person"
@@ -574,15 +599,14 @@ export default function Page() {
       const hasColorSwatch = !!box.clothingColor
       const swatchW = hasColorSwatch ? 18 : 0
       const bgW = Math.max(178, label.length * 8 + 24 + swatchW + (hasColorSwatch ? 8 : 0))
-      const labelTop = Math.max(0, y - 32)
 
       ctx.fillStyle = "rgba(0, 0, 0, 0.76)"
-      ctx.fillRect(x, labelTop, bgW, 32)
+      ctx.fillRect(labelX, labelY, bgW, 32)
 
       if (hasColorSwatch) {
         const swatchSize = 14
-        const swatchX = x + 10
-        const swatchY = labelTop + (32 - swatchSize) / 2
+        const swatchX = labelX + 10
+        const swatchY = labelY + (32 - swatchSize) / 2
         ctx.fillStyle = debugColor ?? boostSaturation(box.clothingColor!)
         ctx.fillRect(swatchX, swatchY, swatchSize, swatchSize)
         ctx.strokeStyle = "rgba(255,255,255,0.45)"
@@ -592,7 +616,7 @@ export default function Page() {
 
       ctx.fillStyle = "#e0f2fe"
       ctx.font = "600 14px Arial"
-      ctx.fillText(label, x + 12 + swatchW, Math.max(20, y - 11))
+      ctx.fillText(label, labelX + 12 + swatchW, Math.max(20, labelY + 21))
     })
 
     renderBoxes.current = smoothBoxes
