@@ -303,6 +303,153 @@ function callGeminiGenerateOutfit(description) {
   });
 }
 
+// --- Shared Gemini HTTP helper ---
+
+function geminiPost(model, body, apiKey, timeoutMs = 30000) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: "generativelanguage.googleapis.com",
+        path: `/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try { resolve(JSON.parse(data)); }
+          catch { reject(new Error("Invalid JSON from Gemini")); }
+        });
+      }
+    );
+    req.setTimeout(timeoutMs, () => { req.destroy(); reject(new Error("Gemini request timed out")); });
+    req.on("error", reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+// POST /api/wardrobe-visualize - upload clothing images, get 3 AI outfit combinations
+app.post("/api/wardrobe-visualize", upload.array("images", 15), async (req, res) => {
+  const files = req.files || [];
+  if (!files.length) {
+    return res.status(400).json({ error: "At least one clothing image is required" });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    files.forEach((f) => fs.unlink(f.path, () => {}));
+    return res.status(503).json({ error: "Gemini AI not configured - GEMINI_API_KEY missing" });
+  }
+
+  const style = (req.body?.style || "").trim() || "casual";
+  const occasion = (req.body?.occasion || "").trim();
+  const weatherHint = (req.body?.weather || "").trim();
+
+  try {
+    // Step 1: Analyze each garment via multimodal Gemini
+    const imageParts = files.map((f) => ({
+      inlineData: {
+        data: fs.readFileSync(f.path).toString("base64"),
+        mimeType: f.mimetype || "image/jpeg",
+      },
+    }));
+
+    const analyzePrompt = {
+      text:
+        `You are a fashion expert. Analyze each clothing item in these ${files.length} image(s) in order.\n` +
+        "For each image describe: type (e.g. top, jeans, dress, shoes, bag, jacket), color, pattern, style (casual/formal/smart-casual), and a short description.\n" +
+        "Return a JSON array with one object per image in order. Format exactly:\n" +
+        '[{"item":1,"type":"...","color":"...","pattern":"...","style":"...","description":"..."}]\n' +
+        "Return only valid JSON, no markdown fences.",
+    };
+
+    const step1Body = JSON.stringify({
+      contents: [{ parts: [...imageParts, analyzePrompt] }],
+      generationConfig: { maxOutputTokens: 1024, temperature: 0.3 },
+    });
+
+    const step1Result = await geminiPost("gemini-2.0-flash", step1Body, apiKey, 30000);
+    const rawText1 = step1Result?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+    let garments = [];
+    try {
+      const m = rawText1.match(/\[[\s\S]*\]/);
+      garments = m ? JSON.parse(m[0]) : [];
+    } catch { garments = []; }
+
+    // Step 2: Plan 3 outfit combinations
+    const garmentList = garments.length
+      ? garments.map((g) => `Item ${g.item}: ${g.type} — ${g.color}${g.pattern ? ` (${g.pattern})` : ""} — ${g.style} — ${g.description}`).join("\n")
+      : files.map((_, i) => `Item ${i + 1}: clothing item`).join("\n");
+
+    const contextLines = [`Preferred style: ${style}`];
+    if (occasion) contextLines.push(`Occasion: ${occasion}`);
+    if (weatherHint) contextLines.push(`Weather: ${weatherHint}`);
+
+    const planPrompt =
+      `You are a professional stylist. Given these clothing items:\n${garmentList}\n\nConstraints:\n${contextLines.join("\n")}\n\n` +
+      "Create exactly 3 distinct, cohesive outfit combinations using items from the list above.\n" +
+      "Return a JSON array of exactly 3 outfits. Format:\n" +
+      '[{"name":"...","items":[1,2],"description":"2-3 sentence description of the look and why it works.","imagePrompt":"Detailed prompt for a full-body fashion illustration of this outfit on a model, describing each piece, colors, and overall aesthetic."}]\n' +
+      "Return only valid JSON.";
+
+    const step2Body = JSON.stringify({
+      contents: [{ parts: [{ text: planPrompt }] }],
+      generationConfig: { maxOutputTokens: 1024, temperature: 0.7 },
+    });
+
+    const step2Result = await geminiPost("gemini-2.0-flash", step2Body, apiKey, 30000);
+    const rawText2 = step2Result?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+    let outfitPlans = [];
+    try {
+      const m = rawText2.match(/\[[\s\S]*\]/);
+      outfitPlans = m ? JSON.parse(m[0]) : [];
+    } catch { outfitPlans = []; }
+
+    // Step 3: Generate an image for each outfit plan (sequential to avoid rate limits)
+    const outfits = [];
+    for (const plan of outfitPlans.slice(0, 3)) {
+      try {
+        const imgPrompt =
+          `Fashion editorial illustration: ${plan.imagePrompt} ` +
+          "Clean white background, full body, high detail, studio lighting, professional fashion photography.";
+
+        const step3Body = JSON.stringify({
+          contents: [{ parts: [{ text: imgPrompt }] }],
+          generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+        });
+
+        const step3Result = await geminiPost("gemini-2.0-flash-preview-image-generation", step3Body, apiKey, 60000);
+        const parts = step3Result?.candidates?.[0]?.content?.parts || [];
+        const imgPart = parts.find((p) => p.inlineData);
+
+        outfits.push({
+          name: plan.name,
+          items: plan.items,
+          description: plan.description,
+          imageData: imgPart?.inlineData?.data || null,
+          mimeType: imgPart?.inlineData?.mimeType || "image/png",
+        });
+      } catch (err) {
+        outfits.push({
+          name: plan.name,
+          items: plan.items,
+          description: plan.description,
+          imageData: null,
+          mimeType: "image/png",
+        });
+      }
+    }
+
+    res.json({ outfits });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  } finally {
+    files.forEach((f) => fs.unlink(f.path, () => {}));
+  }
+});
+
 // POST /api/generate-outfit - describe clothing, get a generated image saved to DB
 app.post("/api/generate-outfit", async (req, res) => {
   const { description, userId } = req.body || {};

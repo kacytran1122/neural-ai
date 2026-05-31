@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSession } from "next-auth/react"
-import { Camera, HelpCircle, Sparkles } from "lucide-react"
+import { Camera, HelpCircle, Sparkles, Upload } from "lucide-react"
 import Link from "next/link"
 
 type Detection = {
@@ -1000,6 +1000,13 @@ export default function Page() {
                   >
                     <Sparkles size={16} />
                     Generate an Outfit
+                  </Link>
+                  <Link
+                    href="/wardrobe"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/20 bg-white/5 px-6 py-3 font-semibold text-white/70 transition hover:bg-white/10 hover:text-white"
+                  >
+                    <Upload size={16} />
+                    Visualize My Wardrobe
                   </Link>
                 </div>
                 <button
