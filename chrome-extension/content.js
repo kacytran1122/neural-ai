@@ -803,6 +803,7 @@
     const isInformal  = detectInformal(title);
 
     // Clamp index to valid range for this item set
+    if (!items || items.length === 0) return;
     const idx        = Math.min(currentSuggestionIndex, items.length - 1);
     const item       = items[idx];
     const matchColor = colors[idx] || null;
@@ -921,13 +922,15 @@
       panel._colorObserverReady = true;
       const colorNode = ADAPTER.watchColorNode?.();
       if (colorNode) {
-        new MutationObserver(() => {
+        panel._colorObserver?.disconnect();
+        panel._colorObserver = new MutationObserver(() => {
           const prefs2 = getPrefs();
           if (prefs2.gender && prefs2.budget) {
             currentSuggestionIndex = 0;
             renderPanel(prefs2.gender, prefs2.budget, prefs2.skin);
           }
-        }).observe(colorNode, { childList: true, subtree: true, characterData: true });
+        });
+        panel._colorObserver.observe(colorNode, { childList: true, subtree: true, characterData: true });
       }
     }
 

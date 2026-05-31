@@ -14,6 +14,7 @@ const db = process.env.DATABASE_URL
   : null;
 
 const app = express();
+app.set("trust proxy", 1);
 const PORT = process.env.PORT || 3001;
 const ML_PORT = parseInt(process.env.ML_PORT || "5001", 10);
 const UPLOAD_DIR = path.join(__dirname, "uploads");
