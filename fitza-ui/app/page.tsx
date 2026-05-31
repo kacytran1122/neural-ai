@@ -58,32 +58,32 @@ type AnalyzeResponse = {
 
 const RECOMMENDATION_BANK: Record<string, string[]> = {
   harmony_low: [
-    "Colour harmony is the piece to improve first. Repeat one visible colour from your top — echo it in your shoes, belt, or bag to pull the look together.",
+    "Colour harmony is the piece to improve first. Repeat one visible colour from your top -echo it in your shoes, belt, or bag to pull the look together.",
     "Your palette is competing with itself. Anchor the outfit with one neutral (white, beige, or grey) and keep accent colours to two at most.",
-    "Try a tonal approach — different shades of the same hue instantly lift colour harmony without needing a full outfit change.",
+    "Try a tonal approach -different shades of the same hue instantly lift colour harmony without needing a full outfit change.",
     "The colours clash slightly. A classic fix: match your shoe colour to one item already in the outfit to create a visual loop.",
   ],
   compat_low: [
-    "Item compatibility is holding the look back. Keep silhouettes in the same family — if one piece is relaxed, soften the rest to match.",
-    "Your pieces are speaking different style languages. Pick one clear vibe — casual, smart-casual, or formal — and dress every item to it.",
-    "Proportions are slightly off. An oversized top pairs best with slim or tapered bottoms, and vice versa — try balancing the volumes.",
+    "Item compatibility is holding the look back. Keep silhouettes in the same family -if one piece is relaxed, soften the rest to match.",
+    "Your pieces are speaking different style languages. Pick one clear vibe -casual, smart-casual, or formal -and dress every item to it.",
+    "Proportions are slightly off. An oversized top pairs best with slim or tapered bottoms, and vice versa -try balancing the volumes.",
     "Mixing too many textures at once can clash. Let one textured piece lead and keep everything else clean and simple around it.",
   ],
   both_low: [
     "Start with a clean base: one neutral top (white, grey, or navy) plus well-fitting dark jeans covers most contexts and scores well.",
     "Strip back to two pieces you know work together, then add a third only if it shares at least one colour or silhouette quality with the others.",
-    "When in doubt, go monochromatic — head-to-toe in one colour or close tones reads as intentional and scores high on both metrics.",
+    "When in doubt, go monochromatic -head-to-toe in one colour or close tones reads as intentional and scores high on both metrics.",
   ],
   good: [
-    "Solid coordination. A single tonal accessory — bag, watch, or scarf — in a colour already in your outfit would tie it together further.",
+    "Solid coordination. A single tonal accessory -bag, watch, or scarf -in a colour already in your outfit would tie it together further.",
     "Good balance. To sharpen it, check proportions: a cropped top with high-waisted bottoms or a tucked shirt creates intentional structure.",
-    "Looking cohesive. The next lever is fit — even well-matched pieces fall flat when the sizing is a touch off.",
-    "Well put together. One finishing detail — a clean leather belt or minimal jewellery — often closes the gap between good and great.",
+    "Looking cohesive. The next lever is fit -even well-matched pieces fall flat when the sizing is a touch off.",
+    "Well put together. One finishing detail -a clean leather belt or minimal jewellery -often closes the gap between good and great.",
   ],
   strong: [
-    "Strong look overall. One detail — a belt, minimal jewellery, or clean shoes — often pushes a great outfit to memorable.",
+    "Strong look overall. One detail -a belt, minimal jewellery, or clean shoes -often pushes a great outfit to memorable.",
     "Your colour harmony and compatibility are both in great shape. Texture contrast is the next move: try matte against a subtle sheen.",
-    "Excellent coordination. Wear it with confidence — that's the last piece the outfit needs.",
+    "Excellent coordination. Wear it with confidence -that's the last piece the outfit needs.",
     "This look scores well because every piece earns its place. Next time, try one unexpected accent colour to give it a signature edge.",
   ],
 }
@@ -100,7 +100,7 @@ function selectRecommendation(score: OutfitScore, seen: Set<string>): string | n
   const pool = RECOMMENDATION_BANK[context]
   let available = pool.filter((r) => !seen.has(r))
   if (!available.length) {
-    // All tips in this context seen — cycle by clearing this pool from seen
+    // All tips in this context seen -cycle by clearing this pool from seen
     pool.forEach((r) => seen.delete(r))
     available = [...pool]
   }
@@ -393,7 +393,7 @@ export default function Page() {
             rec = data.recommendation ?? null
           }
         } catch {
-          // network error — fall through to static bank
+          // network error -fall through to static bank
         }
         if (!rec) rec = selectRecommendation(finalScore, seenRecommendations.current)
         if (rec) {
@@ -456,7 +456,7 @@ export default function Page() {
           {
             ...result,
             score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Show top and bottom" },
-            fitContext: hasShirt ? "Step back — need to see pants too" : "Position full outfit in frame",
+            fitContext: hasShirt ? "Step back -need to see pants too" : "Position full outfit in frame",
           },
           boxes.filter(b => b.label === "person"),
         )
@@ -466,7 +466,7 @@ export default function Page() {
     } catch {
       scoringGraceRef.current += 1
       if (scoringGraceRef.current < 4) {
-        setAnalysisError("Connection slow — retrying…")
+        setAnalysisError("Connection slow -retrying…")
       } else {
         currentDetections.current = []
         renderBoxes.current = []
@@ -720,9 +720,9 @@ export default function Page() {
             setAnalysisError("")
             return
           }
-          // 503 = backend running but Flask still loading — keep polling
+          // 503 = backend running but Flask still loading -keep polling
         } catch {
-          // ECONNREFUSED or AbortError — backend not yet reachable, keep trying
+          // ECONNREFUSED or AbortError -backend not yet reachable, keep trying
           if (cancelled) return
         }
         await new Promise<void>((r) => window.setTimeout(r, POLL_MS))
@@ -731,7 +731,7 @@ export default function Page() {
         setApiStatus("error")
         setAnalysisError(
           backendReachable
-            ? "ML model is still loading — this can take a few minutes on first run. Reload when ready."
+            ? "ML model is still loading -this can take a few minutes on first run. Reload when ready."
             : "Could not reach Fitza AI. Make sure the backend is running on port 3001."
         )
       }
@@ -835,7 +835,7 @@ export default function Page() {
   if (!entered) {
     return (
       <div className="relative h-screen w-screen overflow-hidden text-white">
-        {/* Extension modal — Coming Soon
+        {/* Extension modal -Coming Soon
         {showExtensionModal && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
@@ -876,7 +876,7 @@ export default function Page() {
                     <ol className="mb-6 space-y-4">
                       {[
                         ["Open the Chrome Web Store", "Click the button below to go straight to the Fitza listing."],
-                        ["Click \"Add to Chrome\"", "Confirm the permissions prompt — the extension only reads Amazon product pages."],
+                        ["Click \"Add to Chrome\"", "Confirm the permissions prompt -the extension only reads Amazon product pages."],
                         ["Shop on Amazon", "Visit any clothing product and Fitza appears automatically near the cart."],
                       ].map(([step, desc], i) => (
                         <li key={step} className="flex gap-3">
@@ -884,7 +884,7 @@ export default function Page() {
                             {i + 1}
                           </span>
                           <span className="text-sm leading-6 text-white/80">
-                            <strong className="text-white">{step}</strong> — {desc}
+                            <strong className="text-white">{step}</strong> -{desc}
                           </span>
                         </li>
                       ))}
@@ -907,21 +907,21 @@ export default function Page() {
                 ) : (
                   <>
                     <p className="mb-6 text-sm leading-6 text-white/60">
-                      No install required. Drag one button to your browser bar — then click it on any Amazon product page for instant outfit suggestions.
+                      No install required. Drag one button to your browser bar -then click it on any Amazon product page for instant outfit suggestions.
                     </p>
                     <ol className="mb-6 space-y-4">
                       {[
                         ["Show your bookmarks bar", "Chrome / Edge: Ctrl+Shift+B  ·  Mac: ⌘+Shift+B"],
                         ["Open the install page", "Click the button below to open the Fitza bookmarklet page."],
                         ["Drag to your bar", "Drag the blue \"Fitza Outfit Match\" button onto your bookmarks bar."],
-                        ["Use it on Amazon", "Open any clothing product page and click the bookmark — done."],
+                        ["Use it on Amazon", "Open any clothing product page and click the bookmark -done."],
                       ].map(([step, desc], i) => (
                         <li key={step} className="flex gap-3">
                           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-300">
                             {i + 1}
                           </span>
                           <span className="text-sm leading-6 text-white/80">
-                            <strong className="text-white">{step}</strong> — {desc}
+                            <strong className="text-white">{step}</strong> -{desc}
                           </span>
                         </li>
                       ))}
@@ -976,14 +976,12 @@ export default function Page() {
             <div className="max-w-3xl">
               <h1 className="mb-6 text-3xl font-bold leading-tight md:text-5xl lg:text-6xl">
                 <span className="hero-title-animate">
-                  Stop Guessing.
-                  <br />
-                  Dress Like You Mean It.
+                  Fit Your Best, Shine with Zest.
                 </span>
               </h1>
 
               <p className="mb-8 max-w-xl text-base text-white/75 md:text-lg">
-                Fitza scores your outfit in real-time, breaks down what works and what doesn&apos;t, and tells you exactly how to fix it — no stylist, no second-guessing.
+                Fitza scores your outfit in real-time, breaks down what works and what doesn&apos;t, and tells you exactly how to fix it. No stylist. No second-guessing.
               </p>
 
               <div className="flex flex-col items-start gap-4">
@@ -1088,9 +1086,9 @@ export default function Page() {
                 <div className="absolute bottom-0 left-5 top-0 w-px bg-white/20" />
                 <div className="relative grid gap-8">
                   {[
-                    ["Point Your Camera", "Aim at your full outfit — Fitza starts reading your look instantly. No upload, no waiting."],
+                    ["Point Your Camera", "Aim at your full outfit. Fitza starts reading your look instantly. No upload, no waiting."],
                     ["Get a Real Score", "See a live score for color harmony and how well your pieces actually go together."],
-                    ["Find Out What's Off", "Fitza tells you exactly what's working and what isn't — specific, not vague."],
+                    ["Find Out What's Off", "Fitza tells you exactly what's working and what isn't. Specific, not vague."],
                     ["Fix It or Own It", "Swap a piece, try a different color, or wear it with full confidence. Your move."],
                     ["Generate Something New", "Stuck for ideas? Describe an outfit and Fitza creates it for you on the spot."],
                   ].map(([title, desc], index) => (
@@ -1114,12 +1112,12 @@ export default function Page() {
               <h1 className="mb-6 text-4xl font-bold md:text-6xl">You&apos;ll Actually Dress Better</h1>
 
               <p className="mb-14 max-w-2xl text-white/70">
-                Whether it&apos;s a first date, a job interview, or just Tuesday — looking put-together shouldn&apos;t require a fashion degree.
+                Whether it&apos;s a first date, a job interview, or just Tuesday, looking put-together shouldn&apos;t require a fashion degree.
               </p>
 
               <div className="grid gap-6 md:grid-cols-3">
                 {[
-                  ["No More 'Does This Look Okay?'", "Get an honest answer in seconds — not a polite lie from someone who doesn't want the conversation."],
+                  ["No More 'Does This Look Okay?'", "Get an honest answer in seconds, not a polite lie from someone who doesn't want the conversation."],
                   ["Stop Wasting Time Getting Dressed", "Know what works before you're already running late. Find the winner faster, every time."],
                   ["Build a Wardrobe That Makes Sense", "Generate outfit ideas, see what goes together, and stop buying things that don't match anything."],
                 ].map(([title, desc]) => (
@@ -1148,7 +1146,7 @@ export default function Page() {
                 {[
                   ["It started in class", "A prototype. A camera. A wild idea that an AI could score an outfit better than asking your roommate."],
                   ["Turns out everyone has this problem", "We shared it, and people got it immediately. Nobody wants to leave the house unsure. So we kept building."],
-                  ["Now it's your personal stylist", "Real-time scoring, AI outfit generation, and smart shopping suggestions — all in one place, all free to try."],
+                  ["Now it's your personal stylist", "Real-time scoring, AI outfit generation, and smart shopping suggestions. All in one place, all free to try."],
                 ].map(([title, desc]) => (
                   <div key={title} className="relative pb-9 last:pb-0">
                     <div className="absolute -left-10 top-1 h-6 w-6 rounded-full border border-sky-300/70 bg-black shadow-[0_0_22px_rgba(56,189,248,0.35)]" />
@@ -1170,7 +1168,7 @@ export default function Page() {
               </div>
 
               <p className="mb-4 text-sm leading-6 text-white/70">
-                Fitza reads your outfit live through your camera — that&apos;s how it scores in real-time. Your frames are sent to our server for analysis and deleted immediately after.
+                Fitza reads your outfit live through your camera. That&apos;s how it scores in real-time. Your frames are sent to our server for analysis and deleted immediately after.
               </p>
 
               <p className="mb-6 rounded-lg border border-sky-400/20 bg-sky-400/10 px-4 py-3 text-sm leading-6 text-sky-200">
@@ -1303,7 +1301,7 @@ export default function Page() {
               : score.overall > 0
                 ? "Full outfit detected"
                 : score.verdict === "Top only visible"
-                  ? "Top only — step back"
+                  ? "Top only -step back"
                   : detections.length
                     ? "Person detected"
                     : score.verdict === "One person at a time"
@@ -1460,9 +1458,9 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
               {weather.temp !== null ? `${weather.temp}°` : "--"}
             </span>
           </div>
-          <p className="mt-1 truncate text-[11px] capitalize text-white/65">{weather.description || "—"}</p>
+          <p className="mt-1 truncate text-[11px] capitalize text-white/65">{weather.description || "--"}</p>
           <p className="mt-0.5 text-[11px] text-sky-200">
-            🌧 {weather.rainPercent !== null ? `${weather.rainPercent}% rain` : "—"}
+            🌧 {weather.rainPercent !== null ? `${weather.rainPercent}% rain` : "--"}
           </p>
         </>
       )}
