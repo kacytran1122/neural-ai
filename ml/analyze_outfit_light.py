@@ -559,7 +559,7 @@ def analyze(image_path):
     is_reclined = box_width > box_height * 1.15
     coverage_ratio = box_width / width if is_reclined else box_height / height
     cross_axis_ratio = box_height / height if is_reclined else box_width / width
-    bottom_visible = x2 > width * 0.68 if is_reclined else y2 > height * 0.72
+    bottom_visible = x2 > width * 0.62 if is_reclined else y2 > height * 0.65
     person_crop = image.crop((int(x1), int(y1), int(x2), int(y2)))
     background = average_color(
         image.crop(
@@ -578,15 +578,10 @@ def analyze(image_path):
         top_region    = person_crop.crop((int(box_width * 0.28), int(box_height * 0.15), int(box_width * 0.72), int(box_height * 0.52)))
         bottom_region = person_crop.crop((int(box_width * 0.28), int(box_height * 0.58), int(box_width * 0.72), int(box_height * 0.82)))
 
-    has_top = (
-        cross_axis_ratio >= 0.2
-        and region_has_clothing_signal(top_region, background)
-    )
-    has_bottom = (
-        coverage_ratio >= 0.40
-        and bottom_visible
-        and region_has_clothing_signal(bottom_region, background)
-    )
+    top_signal    = region_has_clothing_signal(top_region, background)
+    bottom_signal = region_has_clothing_signal(bottom_region, background)
+    has_top = cross_axis_ratio >= 0.2 and top_signal
+    has_bottom = coverage_ratio >= 0.35 and bottom_visible and bottom_signal
 
     if not has_top:
         return {

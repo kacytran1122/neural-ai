@@ -130,7 +130,9 @@ function callFlaskAnalyzer(imagePath) {
 const analyzeRateLimit = (() => {
   const hits = new Map();
   const WINDOW_MS = 60_000;
-  const MAX_REQ = 30;
+  // Analysis fires every 750 ms ≈ 80 req/min per user. 120 gives headroom while
+  // still blocking runaway clients on the deployed server.
+  const MAX_REQ = parseInt(process.env.RATE_LIMIT_MAX || "120", 10);
 
   setInterval(() => {
     const now = Date.now();

@@ -305,7 +305,7 @@ export default function Page() {
     if (result.score.overall <= 0) {
       if (scoringWindowRef.current) {
         scoringGraceRef.current += 1
-        if (scoringGraceRef.current >= 4) {
+        if (scoringGraceRef.current >= 10) {
           scoringWindowRef.current = null
           scoringGraceRef.current = 0
           setIsScoring(false)
@@ -436,23 +436,7 @@ export default function Page() {
 
       const result = (await response.json()) as AnalyzeResponse
       const boxes = result.personDetected ? normalizeDetections(result) : []
-
-      const SHIRT_LABELS = new Set(["top", "torso", "left_shoulder", "right_shoulder", "left_forearm", "right_forearm"])
-      const PANTS_LABELS = new Set(["bottom", "left_thigh", "right_thigh", "left_shin", "right_shin"])
-      const hasShirt = boxes.some(b => SHIRT_LABELS.has(b.label))
-      const hasPants = boxes.some(b => PANTS_LABELS.has(b.label))
-      if (!hasShirt || !hasPants) {
-        applyAnalysisResult(
-          {
-            ...result,
-            score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Show top and bottom" },
-            fitContext: hasShirt ? "Step back — need to see pants too" : "Position full outfit in frame",
-          },
-          boxes.filter(b => b.label === "person"),
-        )
-      } else {
-        applyAnalysisResult(result, boxes)
-      }
+      applyAnalysisResult(result, boxes)
     } catch {
       httpFailRef.current += 1
 
