@@ -1185,10 +1185,9 @@ export default function Page() {
                       }
                       setWalkStep(0)
                     }}
-                    className="group inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-white px-7 py-3.5 text-base font-semibold text-black transition hover:bg-sky-100 active:scale-95"
+                    className="inline-flex cursor-pointer items-center rounded-full bg-white px-7 py-3.5 text-base font-semibold text-black transition hover:bg-sky-100 active:scale-95"
                   >
                     Try Fitza Free
-                    <ArrowRight size={16} className="transition group-hover:translate-x-0.5" />
                   </button>
                   {isGuest && (
                     <p className="text-xs text-white/35 pl-1">
@@ -1700,7 +1699,7 @@ export default function Page() {
         )}
       </section>
 
-      <section className="absolute bottom-5 left-4 right-4 rounded-lg border border-white/15 bg-black/65 p-4 backdrop-blur md:bottom-8 md:left-auto md:right-8 md:w-96">
+      <section className="absolute bottom-5 left-4 right-4 max-h-[80vh] overflow-y-auto rounded-lg border border-white/15 bg-black/65 p-4 backdrop-blur md:bottom-8 md:left-auto md:right-8 md:w-96">
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
             <p className="text-xs uppercase text-sky-300">{fitContext}</p>
@@ -1769,7 +1768,7 @@ export default function Page() {
               <Sparkles size={16} />
               Recommendation
             </div>
-            <p className="text-sm leading-6 text-white/80">{recommendation}</p>
+            <p className="whitespace-pre-wrap text-sm leading-6 text-white/80">{recommendation}</p>
           </div>
         )}
       </section>
