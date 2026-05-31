@@ -624,6 +624,16 @@ def analyze(image_path):
         top_det = [d for d in clothing_detections if d["label"] == "top"]
         viz_detections = [person_detection(box, confidence)] + top_det
 
+        try:
+            from pose_guide import analyze_pose
+            pose_guide = analyze_pose(kps, box, (width, height))
+            # Always flag that more of the body needs to be in frame
+            if "Step back" not in " ".join(pose_guide["suggestions"]):
+                pose_guide["suggestions"] = ["Step back to show your full outfit"] + pose_guide["suggestions"][:1]
+            pose_guide["ready"] = False
+        except Exception:
+            pose_guide = {"quality": 0, "suggestions": ["Step back to show your full outfit"], "ready": False}
+
         return {
             "personDetected": True,
             "personCount": 1,
@@ -633,6 +643,7 @@ def analyze(image_path):
             "fitContext": "Top detected — step back to score full outfit",
             "coverage": "top_only",
             "recommendation": "",
+            "poseGuide": pose_guide,
         }
 
     # Run pose detection once — shared by crop-bound calculation and body-part viz.
@@ -667,6 +678,12 @@ def analyze(image_path):
     viz_detections = ([person_detection(box, confidence)]
                       + (part_dets if part_dets else clothing_detections))
 
+    try:
+        from pose_guide import analyze_pose
+        pose_guide = analyze_pose(kps, box, (width, height))
+    except Exception:
+        pose_guide = {"quality": 100, "suggestions": [], "ready": True}
+
     return {
         "personDetected": True,
         "personCount": 1,
@@ -680,6 +697,7 @@ def analyze(image_path):
         },
         "fitContext": "Reclined outfit analysis" if is_reclined else "Live outfit analysis",
         "recommendation": recommendation(overall, harmony_pct, compatibility_pct, "reclined" if is_reclined else "upright"),
+        "poseGuide": pose_guide,
     }
 
 

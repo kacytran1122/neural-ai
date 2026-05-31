@@ -38,6 +38,12 @@ type OutfitScore = {
   verdict: string
 }
 
+type PoseGuide = {
+  quality: number
+  suggestions: string[]
+  ready: boolean
+}
+
 type AnalyzeResponse = {
   personDetected: boolean
   personCount: number
@@ -50,6 +56,7 @@ type AnalyzeResponse = {
   fitContext: string
   recommendation: string
   coverage?: string
+  poseGuide?: PoseGuide
 }
 
 // ── Recommendation bank ────────────────────────────────────────────────────
@@ -229,6 +236,7 @@ export default function Page() {
   // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
   const [showExtGuide, setShowExtGuide] = useState(false)
   const [showConsentModal, setShowConsentModal] = useState(false)
+  const [poseGuide, setPoseGuide] = useState<PoseGuide | null>(null)
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -307,6 +315,7 @@ export default function Page() {
     setDetections(boxes)
     setFitContext(result.fitContext)
     setAnalysisError("")
+    setPoseGuide(result.poseGuide ?? null)
 
     if (result.score.overall <= 0) {
       if (scoringWindowRef.current) {
@@ -619,6 +628,7 @@ export default function Page() {
     setShowRecommendation(false)
     setFitContext("Starting camera")
     setAnalysisError("")
+    setPoseGuide(null)
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setFitContext("Camera permission needed")
@@ -1249,9 +1259,71 @@ export default function Page() {
         </div>
       )}
 
-      {detections.some((d) => d.label === "person") && !detections.some((d) => d.label === "bottom") && score.overall === 0 && (
-        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-amber-400/40 bg-black/75 px-5 py-3 text-center backdrop-blur">
-          <p className="text-sm font-semibold text-amber-200">Step back to show your full outfit</p>
+      {/* Huawei-style Pose Guide overlay — visible while person is in frame but scoring hasn't started */}
+      {poseGuide && detections.some((d) => d.label === "person") && score.overall === 0 && !isScoring && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
+          <p className="text-[10px] font-medium uppercase tracking-widest text-white/35">Pose Guide</p>
+
+          {/* Silhouette — color reflects pose quality */}
+          <div
+            className="transition-colors duration-500"
+            style={{
+              color: poseGuide.ready ? "#4ade80" : poseGuide.quality >= 50 ? "#facc15" : "#f87171",
+              opacity: 0.38,
+            }}
+          >
+            <svg
+              viewBox="0 0 80 192"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              className="h-56 w-auto"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {/* Head */}
+              <circle cx="40" cy="14" r="11" stroke="currentColor" strokeWidth="3" />
+              {/* Neck + spine */}
+              <line x1="40" y1="25" x2="40" y2="93" stroke="currentColor" strokeWidth="3.5" />
+              {/* Left shoulder → arm (slightly away) */}
+              <line x1="40" y1="38" x2="14" y2="46" stroke="currentColor" strokeWidth="3" />
+              <line x1="14" y1="46" x2="6"  y2="84" stroke="currentColor" strokeWidth="2.5" />
+              {/* Right shoulder → arm (slightly away) */}
+              <line x1="40" y1="38" x2="66" y2="46" stroke="currentColor" strokeWidth="3" />
+              <line x1="66" y1="46" x2="74" y2="84" stroke="currentColor" strokeWidth="2.5" />
+              {/* Hip bar */}
+              <line x1="26" y1="93" x2="54" y2="93" stroke="currentColor" strokeWidth="3" />
+              {/* Left leg */}
+              <line x1="31" y1="93"  x2="26" y2="142" stroke="currentColor" strokeWidth="2.5" />
+              <line x1="26" y1="142" x2="19" y2="187" stroke="currentColor" strokeWidth="2.5" />
+              {/* Right leg */}
+              <line x1="49" y1="93"  x2="54" y2="142" stroke="currentColor" strokeWidth="2.5" />
+              <line x1="54" y1="142" x2="61" y2="187" stroke="currentColor" strokeWidth="2.5" />
+            </svg>
+          </div>
+
+          {/* Suggestion pills */}
+          <div className="flex flex-col items-center gap-1.5">
+            {poseGuide.suggestions.map((s, i) => (
+              <div key={i} className="rounded-full bg-black/72 px-4 py-1.5 backdrop-blur-sm">
+                <p
+                  className={`text-sm font-medium ${
+                    poseGuide.quality >= 75
+                      ? "text-green-300"
+                      : poseGuide.quality >= 50
+                        ? "text-yellow-300"
+                        : "text-red-300"
+                  }`}
+                >
+                  {s}
+                </p>
+              </div>
+            ))}
+            {poseGuide.ready && (
+              <div className="rounded-full border border-green-400/40 bg-green-500/20 px-4 py-1.5">
+                <p className="text-sm font-semibold text-green-300">Hold still — scanning outfit</p>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
