@@ -237,6 +237,7 @@ export default function Page() {
   const [showExtGuide, setShowExtGuide] = useState(false)
   const [showConsentModal, setShowConsentModal] = useState(false)
   const [poseGuide, setPoseGuide] = useState<PoseGuide | null>(null)
+  const [walkStep, setWalkStep] = useState<number | null>(null)
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -842,6 +843,12 @@ export default function Page() {
     syncActiveTab()
   }, [syncActiveTab])
 
+  useEffect(() => {
+    if (!entered) return
+    const done = typeof window !== "undefined" && localStorage.getItem("fitza-walk-done")
+    if (!done) setWalkStep(0)
+  }, [entered])
+
   if (!entered) {
     return (
       <div className="relative h-screen w-screen overflow-hidden text-white">
@@ -1327,6 +1334,102 @@ export default function Page() {
         </div>
       )}
 
+      {/* ── Step-by-step walkthrough guide ──────────────────────────── */}
+      {walkStep !== null && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 px-4 pb-8 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0a0a0a] p-6 shadow-2xl">
+            {/* Progress dots */}
+            <div className="mb-6 flex justify-center gap-1.5">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    i === walkStep
+                      ? "w-5 bg-sky-400"
+                      : i < walkStep
+                        ? "w-1.5 bg-sky-400/40"
+                        : "w-1.5 bg-white/20"
+                  }`}
+                />
+              ))}
+            </div>
+
+            {/* Illustration */}
+            <div className="mb-5 flex h-24 items-center justify-center">
+              {walkStep === 0 && <Camera size={60} className="text-sky-300" />}
+              {walkStep === 1 && (
+                <svg viewBox="0 0 80 192" fill="none" xmlns="http://www.w3.org/2000/svg"
+                     className="h-20 w-auto text-sky-300" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="40" cy="14" r="11" stroke="currentColor" strokeWidth="3"/>
+                  <line x1="40" y1="25" x2="40" y2="93" stroke="currentColor" strokeWidth="3.5"/>
+                  <line x1="40" y1="38" x2="14" y2="46" stroke="currentColor" strokeWidth="3"/>
+                  <line x1="14" y1="46" x2="6"  y2="84" stroke="currentColor" strokeWidth="2.5"/>
+                  <line x1="40" y1="38" x2="66" y2="46" stroke="currentColor" strokeWidth="3"/>
+                  <line x1="66" y1="46" x2="74" y2="84" stroke="currentColor" strokeWidth="2.5"/>
+                  <line x1="26" y1="93" x2="54" y2="93" stroke="currentColor" strokeWidth="3"/>
+                  <line x1="31" y1="93"  x2="26" y2="142" stroke="currentColor" strokeWidth="2.5"/>
+                  <line x1="26" y1="142" x2="19" y2="187" stroke="currentColor" strokeWidth="2.5"/>
+                  <line x1="49" y1="93"  x2="54" y2="142" stroke="currentColor" strokeWidth="2.5"/>
+                  <line x1="54" y1="142" x2="61" y2="187" stroke="currentColor" strokeWidth="2.5"/>
+                </svg>
+              )}
+              {walkStep === 2 && (
+                <div className="text-center">
+                  <span className="text-6xl font-bold text-white leading-none">76</span>
+                  <span className="text-2xl text-white/35"> / 100</span>
+                  <p className="mt-2 text-xs text-sky-300 uppercase tracking-wide">Strong match</p>
+                </div>
+              )}
+              {walkStep === 3 && <HelpCircle size={60} className="text-sky-300" />}
+            </div>
+
+            {/* Text */}
+            <h3 className="mb-2 text-lg font-bold text-white">
+              {[
+                "Point your camera at your outfit",
+                "Match the pose guide",
+                "Watch your outfit score",
+                "Get a personalized styling tip",
+              ][walkStep]}
+            </h3>
+            <p className="mb-6 text-sm leading-6 text-white/60">
+              {[
+                "Stand in good lighting with your full outfit visible — top and bottom both in frame. Fitza reads your look in real time, no uploads needed.",
+                "A silhouette appears when you step into frame. Stand straight, face forward, and let your arms hang naturally. It turns green when your pose is ready for scanning.",
+                "Fitza scans for about 20 seconds, then locks in a score out of 100 — breaking down color harmony and how well your pieces actually go together.",
+                "After scoring, tap the glowing help button in the score panel. You'll get an AI recommendation tailored to exactly what Fitza sees you wearing right now.",
+              ][walkStep]}
+            </p>
+
+            {/* Navigation */}
+            <div className="flex gap-3">
+              <button
+                onClick={() => {
+                  localStorage.setItem("fitza-walk-done", "1")
+                  setWalkStep(null)
+                }}
+                className="flex-1 cursor-pointer rounded-full border border-white/20 py-2.5 text-sm font-semibold text-white/45 transition hover:border-white/40 hover:text-white"
+              >
+                Skip
+              </button>
+              <button
+                onClick={() => {
+                  if (walkStep < 3) {
+                    setWalkStep(walkStep + 1)
+                  } else {
+                    localStorage.setItem("fitza-walk-done", "1")
+                    setWalkStep(null)
+                  }
+                }}
+                className="flex-[2] cursor-pointer rounded-full bg-sky-400 py-2.5 text-sm font-semibold text-black transition hover:bg-sky-300"
+              >
+                {walkStep < 3 ? "Next →" : "Let's go!"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <section className="absolute left-4 top-4 w-[calc(100%-2rem)] rounded-lg border border-white/15 bg-black/55 p-4 backdrop-blur md:left-6 md:top-6 md:w-80">
         <div className="mb-3 flex items-center justify-between">
           <div>
@@ -1334,6 +1437,14 @@ export default function Page() {
             <h2 className="text-lg font-semibold">Live Outfit Check</h2>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setWalkStep(0)}
+              title="Show guide"
+              className="grid h-7 w-7 cursor-pointer place-items-center rounded-full border border-white/20 text-xs font-bold text-white/45 transition hover:border-white/40 hover:text-white"
+            >
+              ?
+            </button>
             <button
               type="button"
               onClick={() => setEntered(false)}
