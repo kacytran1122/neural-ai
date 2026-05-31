@@ -976,7 +976,9 @@ export default function Page() {
             <div className="max-w-3xl">
               <h1 className="mb-6 text-3xl font-bold leading-tight md:text-5xl lg:text-6xl">
                 <span className="hero-title-animate">
-                  Fit Your Best, Shine with Zest.
+                  Fit Your Best
+                  <br />
+                  Shine with Zest
                 </span>
               </h1>
 
