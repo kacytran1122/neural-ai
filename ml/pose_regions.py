@@ -35,7 +35,8 @@ def load_pose_model():
         from ultralytics import YOLO
         _POSE_MODEL = YOLO(POSE_MODEL_NAME)
         return _POSE_MODEL
-    except Exception:
+    except Exception as e:
+        print(f"[pose] load_pose_model failed: {e}", flush=True)
         _POSE_LOAD_FAILED = True
         return None
 
@@ -118,12 +119,19 @@ def bounds_from_keypoints(kps: np.ndarray, person_box: list):
     shoulder_ys = _axis_values(kps, [_L_SHOULDER, _R_SHOULDER], 1)
     hip_ys      = _axis_values(kps, [_L_HIP,      _R_HIP],      1)
 
-    if not shoulder_ys or not hip_ys:
-        return None, None   # can't split without both landmarks
+    if not shoulder_ys:
+        return None, None   # can't locate shirt without shoulders
 
     shoulder_y = float(np.mean(shoulder_ys))
-    hip_y      = float(np.mean(hip_ys))
-    torso_h    = hip_y - shoulder_y
+
+    if hip_ys:
+        hip_y = float(np.mean(hip_ys))
+    else:
+        # Hips not visible (e.g. only top of pants in frame).
+        # Shoulder-to-hip is typically ~40 % of the full person-box height.
+        hip_y = shoulder_y + ph * 0.40
+
+    torso_h = hip_y - shoulder_y
 
     if torso_h <= 0:
         return None, None   # upside-down / degenerate detection
@@ -212,106 +220,145 @@ def _clamp_box(box, iw, ih):
     return (x1, y1, x2, y2) if x2 > x1 and y2 > y1 else None
 
 
-# Body-part definitions.
-# Each row: (label, kp_indices, box_type, ui_color, extract_clothing_color)
-#   box_type "segment" → fattened segment between first and last visible kp
-#   box_type "group"   → AABB of all visible kps
-#   box_type "point"   → padded square around the single kp
-_PART_DEFS = [
-    # Clothing only: shirt (shoulders → forearms) + torso + pants (thighs → shins)
-    # Head, hands, and feet are excluded — not clothing items.
-    ("left_shoulder",  [5, 7],          "segment", "#38bdf8", True),
-    ("right_shoulder", [6, 8],          "segment", "#38bdf8", True),
-    ("left_forearm",   [7, 9],          "segment", "#60a5fa", True),
-    ("right_forearm",  [8, 10],         "segment", "#60a5fa", True),
-    ("torso",          [5, 6, 11, 12],  "group",   "#f97316", True),
-    ("left_thigh",     [11, 13],        "segment", "#fb923c", True),
-    ("right_thigh",    [12, 14],        "segment", "#fb923c", True),
-    ("left_shin",      [13, 15],        "segment", "#fdba74", True),
-    ("right_shin",     [14, 16],        "segment", "#fdba74", True),
-]
+# Lower confidence threshold used only when choosing an arm/leg segment's
+# far end — allows partially-visible elbows/knees to anchor the box even
+# when pose confidence is modest.
+_KP_CONF_LOW = 0.15
 
 
 def body_part_boxes(kps: np.ndarray, person_box: list, image,
                     dominant_color_fn=None) -> list:
-    """Return one detection dict per visible body segment.
+    """Return one detection dict per clothing region.
+
+    Produces: torso, left_arm, right_arm, left_leg, right_leg.
+    Each arm/leg is a single box from the anchor joint to the best visible
+    far point, falling back to estimated positions when joints are off-screen.
 
     Args:
         kps:               (17, 3) array [x, y, conf] in image pixel coords.
         person_box:        [x1, y1, x2, y2] from estimate_person_box.
         image:             PIL Image (full frame) for colour extraction.
         dominant_color_fn: callable(pil_crop) → np.uint8[3]; set None to skip.
-
-    Returns a list of dicts with the same shape as analyze()'s detections.
     """
     iw, ih = image.size
     px1, py1, px2, py2 = person_box
     pw = px2 - px1
 
-    # Body-proportional widths derived from shoulder span
     sh_xs   = _axis_values(kps, [_L_SHOULDER, _R_SHOULDER], 0)
     sh_span = abs(sh_xs[1] - sh_xs[0]) if len(sh_xs) == 2 else pw * 0.30
-    arm_w   = sh_span * 0.22
-    leg_w   = sh_span * 0.30
-    pt_r    = sh_span * 0.20
-    grp_pad = sh_span * 0.14
-
-    width_for = {
-        "left_shoulder":  arm_w,
-        "right_shoulder": arm_w,
-        "left_forearm":   arm_w * 0.84,
-        "right_forearm":  arm_w * 0.84,
-        "left_thigh":     leg_w,
-        "right_thigh":    leg_w,
-        "left_shin":      leg_w * 0.80,
-        "right_shin":     leg_w * 0.80,
-    }
+    arm_w   = sh_span * 0.30
+    leg_w   = sh_span * 0.38
 
     detections = []
-    for label, kp_ids, box_type, color, want_color in _PART_DEFS:
-        vis = [(float(kps[i, 0]), float(kps[i, 1]), float(kps[i, 2]))
-               for i in kp_ids if _visible(kps, i)]
 
-        if not vis:
-            continue
-        if box_type == "segment" and len(vis) < 2:
-            continue
-        if box_type == "group" and len(vis) < 2:
-            box_type = "point"         # degrade gracefully
+    def _color(bx1, by1, bx2, by2, y_skip=0.0):
+        """Extract clothing colour from a clamped box, skipping top fraction."""
+        if dominant_color_fn is None:
+            return None
+        try:
+            offset = int((by2 - by1) * y_skip)
+            region = image.crop((int(bx1), int(by1) + offset, int(bx2), int(by2)))
+            dom = dominant_color_fn(region)
+            return "#{:02x}{:02x}{:02x}".format(int(dom[0]), int(dom[1]), int(dom[2]))
+        except Exception:
+            return None
 
-        if box_type == "segment":
-            raw = _seg_box((vis[0][0], vis[0][1]),
-                           (vis[-1][0], vis[-1][1]),
-                           width_for.get(label, arm_w))
-        elif box_type == "point":
-            raw = _pt_box((vis[0][0], vis[0][1]), pt_r)
-        else:
-            raw = _grp_box([(v[0], v[1]) for v in vis], grp_pad)
-
-        clamped = _clamp_box(raw, iw, ih)
-        if clamped is None:
-            continue
-
-        bx1, by1, bx2, by2 = clamped
-        conf = float(np.mean([v[2] for v in vis]))
-
+    def _seg_det(label, p1, p2, half_w, ui_color, conf, y_skip=0.0):
+        x1, y1 = p1;  x2, y2 = p2
+        seg_len = math.hypot(x2 - x1, y2 - y1)
+        if seg_len < 1:
+            return
+        # OBB: centre + perpendicular width + segment length + rotation.
+        # The frontend uses ctx.rotate(angle) so it draws a tight rectangle
+        # aligned to the limb rather than an axis-aligned box.
+        cx = (x1 + x2) / 2.0
+        cy = (y1 + y2) / 2.0
+        angle = math.atan2(x1 - x2, y2 - y1)   # negated dx to match canvas rotate() direction
+        # Keep AABB only for colour extraction (simpler image crop).
+        raw = _seg_box(p1, p2, half_w)
+        aabb = _clamp_box(raw, iw, ih)
+        if aabb is None:
+            return
+        bx1, by1, bx2, by2 = aabb
         det = {
-            "label":      label,
-            "confidence": round(conf, 2),
-            "x": bx1, "y": by1,
-            "w": bx2 - bx1, "h": by2 - by1,
-            "color": color,
+            "label": label, "confidence": round(conf, 2),
+            "x": cx, "y": cy,          # centre of OBB
+            "w": half_w * 2.0,         # perpendicular (narrow) dimension
+            "h": seg_len,              # along-segment (long) dimension
+            "angle": angle,
+            "color": ui_color,
         }
-
-        if want_color and dominant_color_fn is not None:
-            try:
-                region = image.crop((int(bx1), int(by1), int(bx2), int(by2)))
-                dom    = dominant_color_fn(region)
-                det["clothingColor"] = "#{:02x}{:02x}{:02x}".format(
-                    int(dom[0]), int(dom[1]), int(dom[2]))
-            except Exception:
-                pass
-
+        c = _color(bx1, by1, bx2, by2, y_skip)
+        if c:
+            det["clothingColor"] = c
         detections.append(det)
+
+    # ── Arms (one box per arm, shoulder → wrist/elbow/estimated) ─────────────
+    for sh_idx, el_idx, wr_idx, label, color in [
+        (_L_SHOULDER, 7, 9,  "left_arm",  "#38bdf8"),
+        (_R_SHOULDER, 8, 10, "right_arm", "#38bdf8"),
+    ]:
+        if not _visible(kps, sh_idx):
+            continue
+        sh_x, sh_y = float(kps[sh_idx, 0]), float(kps[sh_idx, 1])
+        conf = float(kps[sh_idx, 2])
+
+        if float(kps[wr_idx, 2]) > _KP_CONF_LOW:
+            ex, ey = float(kps[wr_idx, 0]), float(kps[wr_idx, 1])
+        elif float(kps[el_idx, 2]) > _KP_CONF_LOW:
+            ex, ey = float(kps[el_idx, 0]), float(kps[el_idx, 1])
+        else:
+            ex, ey = sh_x, sh_y + sh_span * 1.2  # arm ≈ 1.2× shoulder span long
+
+        _seg_det(label, (sh_x, sh_y), (ex, ey), arm_w, color, conf)
+
+    # ── Legs (one box per leg, hip → ankle/knee/person-box bottom) ───────────
+    for hp_idx, kn_idx, an_idx, label, color in [
+        (_L_HIP, _L_KNEE, _L_ANKLE, "left_leg",  "#fb923c"),
+        (_R_HIP, _R_KNEE, _R_ANKLE, "right_leg", "#fb923c"),
+    ]:
+        if not _visible(kps, hp_idx):
+            continue
+        hp_x, hp_y = float(kps[hp_idx, 0]), float(kps[hp_idx, 1])
+        conf = float(kps[hp_idx, 2])
+
+        if float(kps[an_idx, 2]) > _KP_CONF_LOW:
+            ex, ey = float(kps[an_idx, 0]), float(kps[an_idx, 1])
+        elif float(kps[kn_idx, 2]) > _KP_CONF_LOW:
+            ex, ey = float(kps[kn_idx, 0]), float(kps[kn_idx, 1])
+        else:
+            ex, ey = hp_x, float(py2)  # extend to person-box bottom
+
+        _seg_det(label, (hp_x, hp_y), (ex, ey), leg_w, color, conf)
+
+    # ── Torso (narrow horizontal extent — just the torso, not the arms) ──────
+    sh_coords = [(float(kps[i, 0]), float(kps[i, 1])) for i in [_L_SHOULDER, _R_SHOULDER] if _visible(kps, i)]
+    if sh_coords:
+        sh_top   = min(p[1] for p in sh_coords)
+        sh_left  = min(p[0] for p in sh_coords)
+        sh_right = max(p[0] for p in sh_coords)
+
+        hip_coords = [(float(kps[i, 0]), float(kps[i, 1])) for i in [_L_HIP, _R_HIP] if _visible(kps, i)]
+        hip_bottom = max(p[1] for p in hip_coords) if hip_coords else sh_top + sh_span * 1.3
+
+        torso_raw = (
+            sh_left  - sh_span * 0.04,   # tight horizontal — stays inside the arms
+            sh_top   - sh_span * 0.06,   # small collar pad, not into the face
+            sh_right + sh_span * 0.04,
+            hip_bottom + sh_span * 0.10, # small hem pad below hip keypoints
+        )
+        box = _clamp_box(torso_raw, iw, ih)
+        if box:
+            bx1, by1, bx2, by2 = box
+            sh_confs = [float(kps[i, 2]) for i in [_L_SHOULDER, _R_SHOULDER] if _visible(kps, i)]
+            det = {
+                "label": "torso", "confidence": round(float(np.mean(sh_confs)), 2),
+                "x": bx1, "y": by1, "w": bx2 - bx1, "h": by2 - by1,
+                "color": "#f97316",
+            }
+            c = _color(bx1, by1, bx2, by2, y_skip=0.20)  # skip top 20% to avoid hair
+            if c:
+                det["clothingColor"] = c
+            detections.append(det)
 
     return detections

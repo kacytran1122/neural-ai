@@ -12,6 +12,7 @@ type Detection = {
   h: number
   color: string
   clothingColor?: string
+  angle?: number   // OBB rotation in radians; when set, x/y is the centre point
 }
 
 type WeatherData = {
@@ -21,6 +22,7 @@ type WeatherData = {
   icon: string
   city: string
   configured: boolean
+  available?: boolean
 }
 
 type LocationData = {
@@ -129,24 +131,47 @@ type CameraMode = (typeof cameraModes)[number]["value"]
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
 
+const DEBUG_PALETTE: Record<string, string> = {
+  person:    "#00ffff",
+  torso:     "#ff2222",
+  left_arm:  "#00ff44",
+  right_arm: "#ffff00",
+  left_leg:  "#ff00ff",
+  right_leg: "#ff8800",
+  top:       "#00ff44",
+  bottom:    "#ff00ff",
+}
+
+const boostSaturation = (hex: string, factor = 2.2): string => {
+  const n = parseInt(hex.slice(1), 16)
+  let r = (n >> 16) / 255, g = ((n >> 8) & 0xff) / 255, b = (n & 0xff) / 255
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min
+  if (d === 0) return hex  // achromatic — nothing to boost
+  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  const s = Math.min(1, (d / max) * factor)
+  const c = max * s, x = c * (1 - Math.abs(h % 2 - 1)), m = max - c
+  const [r2, g2, b2] = h < 1 ? [c,x,0] : h < 2 ? [x,c,0] : h < 3 ? [0,c,x] : h < 4 ? [0,x,c] : h < 5 ? [x,0,c] : [c,0,x]
+  const ch = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, "0")
+  return `#${ch(r2)}${ch(g2)}${ch(b2)}`
+}
+
 const normalizeDetections = (result: AnalyzeResponse) => {
   const imageWidth = result.image?.width || MAX_ANALYSIS_FRAME_SIZE
   const imageHeight = result.image?.height || MAX_ANALYSIS_FRAME_SIZE
 
   return (result.detections ?? [])
     .map((box) => {
-      const x = clamp(Number(box.x) || 0, 0, imageWidth - 1)
-      const y = clamp(Number(box.y) || 0, 0, imageHeight - 1)
-      const w = clamp(Number(box.w) || 0, 1, imageWidth - x)
-      const h = clamp(Number(box.h) || 0, 1, imageHeight - y)
+      // OBB boxes store x/y as the segment centre — skip AABB edge-clamping.
+      const obb = box.angle !== undefined
+      const x = obb ? (Number(box.x) || 0) : clamp(Number(box.x) || 0, 0, imageWidth - 1)
+      const y = obb ? (Number(box.y) || 0) : clamp(Number(box.y) || 0, 0, imageHeight - 1)
+      const w = obb ? (Number(box.w) || 0) : clamp(Number(box.w) || 0, 1, imageWidth - x)
+      const h = obb ? (Number(box.h) || 0) : clamp(Number(box.h) || 0, 1, imageHeight - y)
 
       return {
         ...box,
         confidence: clamp(Number(box.confidence) || 0, 0, 1),
-        x,
-        y,
-        w,
-        h,
+        x, y, w, h,
         color: box.color || (box.label === "person" ? "#38bdf8" : "#f97316"),
       }
     })
@@ -182,6 +207,8 @@ export default function Page() {
   const lastSpokenScore = useRef<number>(0)
   const scoreOverallRef = useRef<number>(0)
   const scoringGraceRef = useRef<number>(0)
+  const httpFailRef = useRef<number>(0)
+  const debugColorsRef = useRef(false)
   const recommendationLockedUntilRef = useRef<number>(0)
   const weatherRef = useRef<WeatherData | null>(null)
   const locationRef = useRef<LocationData | null>(null)
@@ -208,6 +235,8 @@ export default function Page() {
   const [isScoring, setIsScoring] = useState(false)
   const [scoringProgress, setScoringProgress] = useState(0)
   const [analysisError, setAnalysisError] = useState("")
+  const [debugColors, setDebugColors] = useState(false)
+  const [ultralyticsMissing, setUltralyticsMissing] = useState(false)
   const [apiStatus, setApiStatus] = useState<"connecting" | "ready" | "error">("connecting")
   const [cameraMode, setCameraMode] = useState<CameraMode>("environment")
   const [isPhone, setIsPhone] = useState<boolean | null>(null)
@@ -300,6 +329,7 @@ export default function Page() {
   }, [])
 
   const applyAnalysisResult = useCallback((result: AnalyzeResponse, boxes: Detection[]) => {
+    httpFailRef.current = 0
     currentDetections.current = boxes
     if (!boxes.length) renderBoxes.current = []
     if (!renderBoxes.current.length) renderBoxes.current = boxes
@@ -312,7 +342,7 @@ export default function Page() {
     if (result.score.overall <= 0) {
       if (scoringWindowRef.current) {
         scoringGraceRef.current += 1
-        if (scoringGraceRef.current >= 4) {
+        if (scoringGraceRef.current >= 10) {
           scoringWindowRef.current = null
           scoringGraceRef.current = 0
           setIsScoring(false)
@@ -443,48 +473,51 @@ export default function Page() {
 
       const result = (await response.json()) as AnalyzeResponse
       const boxes = result.personDetected ? normalizeDetections(result) : []
-
-      const SHIRT_LABELS = new Set(["top", "torso", "left_shoulder", "right_shoulder", "left_forearm", "right_forearm"])
-      const PANTS_LABELS = new Set(["bottom", "left_thigh", "right_thigh", "left_shin", "right_shin"])
-      const hasShirt = boxes.some(b => SHIRT_LABELS.has(b.label))
-      const hasPants = boxes.some(b => PANTS_LABELS.has(b.label))
-      if (!hasShirt || !hasPants) {
-        applyAnalysisResult(
-          {
-            ...result,
-            score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Show top and bottom" },
-            fitContext: hasShirt ? "Step back. Need to see pants too" : "Position full outfit in frame",
-          },
-          boxes.filter(b => b.label === "person"),
-        )
-      } else {
-        applyAnalysisResult(result, boxes)
-      }
+      applyAnalysisResult(result, boxes)
     } catch {
-      scoringGraceRef.current += 1
-      if (scoringGraceRef.current < 4) {
-        setAnalysisError("Connection slow. Retrying…")
+      httpFailRef.current += 1
+
+      if (scoringWindowRef.current) {
+        // During an active scoring window, HTTP errors should not kill the window.
+        // The score-0 grace in applyAnalysisResult handles teardown when the person
+        // steps out of frame. Only kill the window after a very long run of failures
+        // (8 consecutive ≈ 6 s) so a brief server hiccup doesn't abort a valid score.
+        if (httpFailRef.current >= 8) {
+          scoringWindowRef.current = null
+          scoringGraceRef.current = 0
+          setIsScoring(false)
+          setScoringProgress(0)
+          setFitContext("Position full outfit in frame")
+          setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
+        } else {
+          setAnalysisError("Connection slow — retrying…")
+        }
       } else {
-        currentDetections.current = []
-        renderBoxes.current = []
-        analysisImageSize.current = null
-        displayedScore.current = null
-        scoreOverallRef.current = 0
-        scoringWindowRef.current = null
-        scoringGraceRef.current = 0
-        setIsScoring(false)
-        setScoringProgress(0)
-        window.speechSynthesis?.cancel()
-        setDetections([])
-        setScore({
-          overall: 0,
-          colorHarmony: 0,
-          compatibility: 0,
-          verdict: "Waiting for full outfit",
-        })
-        setShowRecommendation(false)
-        setFitContext("Position full outfit in frame")
-        setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
+        // Outside the scoring window: warn after 4 failures, stay there until recovery.
+        if (httpFailRef.current < 4) {
+          setAnalysisError("Connection slow — retrying…")
+        } else {
+          if (httpFailRef.current === 4) {
+            currentDetections.current = []
+            renderBoxes.current = []
+            analysisImageSize.current = null
+            displayedScore.current = null
+            scoreOverallRef.current = 0
+            setIsScoring(false)
+            setScoringProgress(0)
+            window.speechSynthesis?.cancel()
+            setDetections([])
+            setScore({
+              overall: 0,
+              colorHarmony: 0,
+              compatibility: 0,
+              verdict: "Waiting for full outfit",
+            })
+            setShowRecommendation(false)
+            setFitContext("Position full outfit in frame")
+          }
+          setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
+        }
       }
     } finally {
       window.clearTimeout(timeout)
@@ -530,18 +563,44 @@ export default function Page() {
         y: lerp(prev.y, target.y, 0.12),
         w: lerp(prev.w, target.w, 0.12),
         h: lerp(prev.h, target.h, 0.12),
+        angle: target.angle !== undefined
+          ? lerp(prev.angle ?? target.angle, target.angle, 0.12)
+          : undefined,
       }
     })
 
     smoothBoxes.forEach((box) => {
-      const x = offsetX + (box.x + cropX) * coverScale
-      const y = offsetY + (box.y + cropY) * coverScale
-      const w = box.w * coverScale
-      const h = box.h * coverScale
+      const sx = offsetX + (box.x + cropX) * coverScale
+      const sy = offsetY + (box.y + cropY) * coverScale
+      const sw = box.w * coverScale
+      const sh = box.h * coverScale
 
-      ctx.strokeStyle = (box.label !== "person" && box.clothingColor) ? box.clothingColor : box.color
+      const debugColor = debugColorsRef.current ? (DEBUG_PALETTE[box.label] ?? "#ffffff") : null
+      ctx.strokeStyle = debugColor ?? ((box.label !== "person" && box.clothingColor) ? boostSaturation(box.clothingColor) : box.color)
       ctx.lineWidth = 4
-      ctx.strokeRect(x, y, w, h)
+
+      let labelX: number
+      let labelY: number
+
+      if (box.angle !== undefined) {
+        // OBB — sx/sy is the centre; rotate the canvas to draw a limb-aligned rect.
+        const ang = box.angle
+        const hw = sw / 2, hh = sh / 2
+        ctx.save()
+        ctx.translate(sx, sy)
+        ctx.rotate(ang)
+        ctx.strokeRect(-hw, -hh, sw, sh)
+        ctx.restore()
+        // Derive the OBB's screen-space AABB top-left for label placement.
+        const aabbHW = Math.abs(hw * Math.cos(ang)) + Math.abs(hh * Math.sin(ang))
+        const aabbHH = Math.abs(hh * Math.cos(ang)) + Math.abs(hw * Math.sin(ang))
+        labelX = sx - aabbHW
+        labelY = Math.max(0, sy - aabbHH - 32)
+      } else {
+        ctx.strokeRect(sx, sy, sw, sh)
+        labelX = sx
+        labelY = Math.max(0, sy - 32)
+      }
 
       const label =
         box.label === "person"
@@ -551,16 +610,15 @@ export default function Page() {
       const hasColorSwatch = !!box.clothingColor
       const swatchW = hasColorSwatch ? 18 : 0
       const bgW = Math.max(178, label.length * 8 + 24 + swatchW + (hasColorSwatch ? 8 : 0))
-      const labelTop = Math.max(0, y - 32)
 
       ctx.fillStyle = "rgba(0, 0, 0, 0.76)"
-      ctx.fillRect(x, labelTop, bgW, 32)
+      ctx.fillRect(labelX, labelY, bgW, 32)
 
       if (hasColorSwatch) {
         const swatchSize = 14
-        const swatchX = x + 10
-        const swatchY = labelTop + (32 - swatchSize) / 2
-        ctx.fillStyle = box.clothingColor!
+        const swatchX = labelX + 10
+        const swatchY = labelY + (32 - swatchSize) / 2
+        ctx.fillStyle = debugColor ?? boostSaturation(box.clothingColor!)
         ctx.fillRect(swatchX, swatchY, swatchSize, swatchSize)
         ctx.strokeStyle = "rgba(255,255,255,0.45)"
         ctx.lineWidth = 1
@@ -569,7 +627,7 @@ export default function Page() {
 
       ctx.fillStyle = "#e0f2fe"
       ctx.font = "600 14px Arial"
-      ctx.fillText(label, x + 12 + swatchW, Math.max(20, y - 11))
+      ctx.fillText(label, labelX + 12 + swatchW, Math.max(20, labelY + 21))
     })
 
     renderBoxes.current = smoothBoxes
@@ -713,6 +771,8 @@ export default function Page() {
 
           backendReachable = true
           if (res.ok) {
+            const data = await res.json().catch(() => null)
+            if (data?.ultralytics === false) setUltralyticsMissing(true)
             setApiStatus("ready")
             setAnalysisError("")
             return
@@ -1353,6 +1413,18 @@ export default function Page() {
           </div>
         </div>
 
+        <div className="mt-2">
+          <button
+            type="button"
+            onClick={() => { const v = !debugColors; setDebugColors(v); debugColorsRef.current = v }}
+            className={`w-full rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              debugColors ? "bg-yellow-400 text-black" : "cursor-pointer text-white/60 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            {debugColors ? "Debug colours: ON" : "Debug colours: OFF"}
+          </button>
+        </div>
+
         <div className="flex flex-wrap gap-2">
           <span className="rounded-full bg-white/12 px-3 py-1 text-sm">
             {apiStatus === "connecting"
@@ -1474,6 +1546,14 @@ export default function Page() {
         <LocationBox location={location} />
         <WeatherBox weather={weather} />
       </div>
+
+      {ultralyticsMissing && (
+        <div className="absolute bottom-5 left-4 md:bottom-8 md:left-6">
+          <p className="text-xs font-bold text-red-500">
+            ⚠ ultralytics not installed — running in fallback mode
+          </p>
+        </div>
+      )}
     </main>
   )
 }
@@ -1501,6 +1581,10 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
       ) : weather.configured === false ? (
         <p className="text-[10px] leading-5 text-white/40">
           Add <span className="font-mono text-white/60">OPENWEATHER_API_KEY</span> to backend .env
+        </p>
+      ) : weather.available === false ? (
+        <p className="text-[10px] leading-5 text-white/40" title={weather.description}>
+          Weather unavailable — key may still be activating
         </p>
       ) : (
         <>
