@@ -177,6 +177,7 @@ export default function Page() {
   const lastSpokenScore = useRef<number>(0)
   const scoreOverallRef = useRef<number>(0)
   const scoringGraceRef = useRef<number>(0)
+  const httpFailRef = useRef<number>(0)
   const recommendationLockedUntilRef = useRef<number>(0)
   const weatherRef = useRef<WeatherData | null>(null)
   const locationRef = useRef<LocationData | null>(null)
@@ -290,6 +291,7 @@ export default function Page() {
   }, [])
 
   const applyAnalysisResult = useCallback((result: AnalyzeResponse, boxes: Detection[]) => {
+    httpFailRef.current = 0
     currentDetections.current = boxes
     if (!boxes.length) renderBoxes.current = []
     if (!renderBoxes.current.length) renderBoxes.current = boxes
@@ -451,34 +453,49 @@ export default function Page() {
         applyAnalysisResult(result, boxes)
       }
     } catch {
-      scoringGraceRef.current += 1
-      if (scoringGraceRef.current < 4) {
-        setAnalysisError("Connection slow — retrying…")
-      } else {
-        // On the 4th failure, clear display state once and stay in warming-up.
-        // Do NOT reset the counter — resetting to 0 causes an infinite cycle
-        // between "connection slow" and "warming up" when failures are sustained.
-        if (scoringGraceRef.current === 4) {
-          currentDetections.current = []
-          renderBoxes.current = []
-          analysisImageSize.current = null
-          displayedScore.current = null
-          scoreOverallRef.current = 0
+      httpFailRef.current += 1
+
+      if (scoringWindowRef.current) {
+        // During an active scoring window, HTTP errors should not kill the window.
+        // The score-0 grace in applyAnalysisResult handles teardown when the person
+        // steps out of frame. Only kill the window after a very long run of failures
+        // (8 consecutive ≈ 6 s) so a brief server hiccup doesn't abort a valid score.
+        if (httpFailRef.current >= 8) {
           scoringWindowRef.current = null
+          scoringGraceRef.current = 0
           setIsScoring(false)
           setScoringProgress(0)
-          window.speechSynthesis?.cancel()
-          setDetections([])
-          setScore({
-            overall: 0,
-            colorHarmony: 0,
-            compatibility: 0,
-            verdict: "Waiting for full outfit",
-          })
-          setShowRecommendation(false)
           setFitContext("Position full outfit in frame")
+          setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
+        } else {
+          setAnalysisError("Connection slow — retrying…")
         }
-        setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
+      } else {
+        // Outside the scoring window: warn after 4 failures, stay there until recovery.
+        if (httpFailRef.current < 4) {
+          setAnalysisError("Connection slow — retrying…")
+        } else {
+          if (httpFailRef.current === 4) {
+            currentDetections.current = []
+            renderBoxes.current = []
+            analysisImageSize.current = null
+            displayedScore.current = null
+            scoreOverallRef.current = 0
+            setIsScoring(false)
+            setScoringProgress(0)
+            window.speechSynthesis?.cancel()
+            setDetections([])
+            setScore({
+              overall: 0,
+              colorHarmony: 0,
+              compatibility: 0,
+              verdict: "Waiting for full outfit",
+            })
+            setShowRecommendation(false)
+            setFitContext("Position full outfit in frame")
+          }
+          setAnalysisError("Analyzer is warming up. Keep the full outfit in frame.")
+        }
       }
     } finally {
       window.clearTimeout(timeout)
