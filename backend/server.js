@@ -7,6 +7,11 @@ const fs = require("fs");
 const { spawn } = require("child_process");
 const http = require("http");
 const https = require("https");
+const { Pool } = require("pg");
+
+const db = process.env.DATABASE_URL
+  ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
+  : null;
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -16,7 +21,6 @@ const FLASK_SERVER_PATH = path.join(__dirname, "..", "ml", "flask_server.py");
 const PYTHON_BIN = process.env.PYTHON_BIN || "python";
 
 let flaskReady = false;
-let ultralyticsAvailable = true;
 const FLASK_MAX_RETRIES = 10;
 let flaskRetryCount = 0;
 
@@ -74,18 +78,9 @@ function waitForFlask(maxWaitMs = 120000) {
   return new Promise((resolve, reject) => {
     function check() {
       const req = http.get(`http://127.0.0.1:${ML_PORT}/health`, (res) => {
-        let data = "";
-        res.on("data", (chunk) => (data += chunk));
-        res.on("end", () => {
-          if (res.statusCode === 200) {
-            try {
-              const body = JSON.parse(data);
-              if (body.ultralytics === false) ultralyticsAvailable = false;
-            } catch {}
-            return resolve();
-          }
-          schedule();
-        });
+        res.resume();
+        if (res.statusCode === 200) return resolve();
+        schedule();
       });
       req.setTimeout(1500, () => { req.destroy(); schedule(); });
       req.on("error", () => schedule());
@@ -140,9 +135,7 @@ function callFlaskAnalyzer(imagePath) {
 const analyzeRateLimit = (() => {
   const hits = new Map();
   const WINDOW_MS = 60_000;
-  // Analysis fires every 750 ms ≈ 80 req/min per user. 120 gives headroom while
-  // still blocking runaway clients on the deployed server.
-  const MAX_REQ = parseInt(process.env.RATE_LIMIT_MAX || "120", 10);
+  const MAX_REQ = 30;
 
   setInterval(() => {
     const now = Date.now();
@@ -221,21 +214,37 @@ function buildGeminiPrompt({ overall, colorHarmony, compatibility, verdict, dete
   return lines.join("\n");
 }
 
-function geminiRequest(body, apiKey) {
+function callGeminiRecommend(payload) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return Promise.resolve(null);
+
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: buildGeminiPrompt(payload) }] }],
+    generationConfig: { maxOutputTokens: 160, temperature: 0.75 },
+  });
+
   return new Promise((resolve, reject) => {
     const req = https.request(
       {
         hostname: "generativelanguage.googleapis.com",
         path: `/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
         method: "POST",
-        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+        },
       },
       (res) => {
         let data = "";
         res.on("data", (chunk) => (data += chunk));
         res.on("end", () => {
-          try { resolve({ status: res.statusCode, parsed: JSON.parse(data) }); }
-          catch { reject(new Error("Gemini returned invalid JSON")); }
+          try {
+            const parsed = JSON.parse(data);
+            const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
+            resolve(text?.trim() || null);
+          } catch {
+            reject(new Error("Gemini returned invalid JSON"));
+          }
         });
       },
     );
@@ -244,30 +253,6 @@ function geminiRequest(body, apiKey) {
     req.write(body);
     req.end();
   });
-}
-
-async function callGeminiRecommend(payload) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return null;
-
-  const body = JSON.stringify({
-    contents: [{ parts: [{ text: buildGeminiPrompt(payload) }] }],
-    generationConfig: { maxOutputTokens: 160, temperature: 0.75 },
-  });
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const retryDelay = 30000;
-    if (attempt > 0) await new Promise((r) => setTimeout(r, retryDelay));
-    const { status, parsed } = await geminiRequest(body, apiKey);
-    if (status === 429) {
-      console.log(`[gemini] 429 rate limit — ${attempt === 0 ? `retrying in ${retryDelay / 1000}s` : "giving up"}`);
-      continue;
-    }
-    const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) console.log(`[gemini] status=${status} body=${JSON.stringify(parsed).slice(0, 300)}`);
-    return text?.trim() || null;
-  }
-  return null;
 }
 
 // GET /api/geoip — server-side IP geolocation fallback (used when browser geolocation is blocked)
@@ -374,10 +359,7 @@ app.get("/api/weather", async (req, res) => {
     // Use /forecast (3-hour steps) so we get pop (probability of precipitation).
     const url = `https://api.openweathermap.org/data/2.5/forecast?lat=${latNum}&lon=${lonNum}&cnt=2&units=metric&appid=${apiKey}`;
     const { status, body } = await httpsGet(url);
-    if (status !== 200) {
-      const reason = status === 401 ? "API key not yet active" : (body.message || `Weather API error (${status})`);
-      return res.json({ temp: null, description: reason, rainPercent: null, icon: "01d", city: "", configured: true, available: false });
-    }
+    if (status !== 200) return res.status(502).json({ error: body.message || "Weather API error" });
 
     const item = body.list?.[0];
     res.json({
@@ -387,10 +369,9 @@ app.get("/api/weather", async (req, res) => {
       icon: item?.weather?.[0]?.icon ?? "01d",
       city: body.city?.name ?? "",
       configured: true,
-      available: true,
     });
   } catch (err) {
-    res.json({ temp: null, description: err.message, rainPercent: null, icon: "01d", city: "", configured: true, available: false });
+    res.status(502).json({ error: err.message });
   }
 });
 
@@ -398,7 +379,7 @@ app.get("/api/weather", async (req, res) => {
 
 app.get("/api/health", (req, res) => {
   if (!flaskReady) return res.status(503).json({ status: "warming_up", message: "ML server is loading" });
-  res.json({ status: "ok", authRequired: false, message: "Fitza AI backend is running", ultralytics: ultralyticsAvailable });
+  res.json({ status: "ok", authRequired: false, message: "Fitza AI backend is running" });
 });
 
 app.post("/api/upload", upload.single("image"), (req, res) => {
@@ -416,6 +397,41 @@ app.post(["/api/analyze", "/api/score"], analyzeRateLimit, upload.single("image"
 
   try {
     const result = await callFlaskAnalyzer(req.file.path);
+
+    if (db) {
+      (async () => {
+        try {
+          const userId = req.headers["x-user-id"] || null;
+          let weather = null;
+          let location = null;
+          try { weather = req.body?.weather ? JSON.parse(req.body.weather) : null; } catch {}
+          try { location = req.body?.location ? JSON.parse(req.body.location) : null; } catch {}
+
+          const sessionRes = await db.query(
+            `INSERT INTO outfit_sessions (user_id, city, country, weather) VALUES ($1, $2, $3, $4) RETURNING id`,
+            [userId, location?.city || null, location?.country || null, weather]
+          );
+          const sessionId = sessionRes.rows[0].id;
+
+          await db.query(
+            `INSERT INTO outfit_scores (session_id, overall, harmony, compatibility, verdict) VALUES ($1, $2, $3, $4, $5)`,
+            [sessionId, result.score?.overall ?? null, result.score?.colorHarmony ?? null, result.score?.compatibility ?? null, result.score?.verdict ?? null]
+          );
+
+          if (Array.isArray(result.detections)) {
+            for (const d of result.detections) {
+              await db.query(
+                `INSERT INTO detections (session_id, label, confidence, clothing_color, bbox) VALUES ($1, $2, $3, $4, $5)`,
+                [sessionId, d.label, d.confidence, d.clothingColor, JSON.stringify({ x: d.x, y: d.y, w: d.w, h: d.h })]
+              );
+            }
+          }
+        } catch (dbErr) {
+          console.error("DB persist error:", dbErr.message);
+        }
+      })();
+    }
+
     res.json({ message: "Outfit analyzed successfully", ...result });
   } catch (error) {
     res.status(500).json({ message: "Outfit analyzer failed", error: error.message });
