@@ -744,7 +744,7 @@ export default function Page() {
 
     poll()
     return () => { cancelled = true }
-  }, [entered, cameraMode])
+  }, [entered])
 
   useEffect(() => {
     if (!entered || apiStatus !== "ready") return
@@ -1200,7 +1200,16 @@ export default function Page() {
             <p className="text-xs uppercase text-sky-300">Live styling</p>
             <h2 className="text-lg font-semibold">Live Outfit Check</h2>
           </div>
-          <Sparkles className="text-sky-300" size={24} />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setEntered(false)}
+              className="rounded-full border border-white/20 px-3 py-1 text-xs font-semibold text-white/55 transition hover:border-white/40 hover:text-white"
+            >
+              ← Back
+            </button>
+            <Sparkles className="text-sky-300" size={24} />
+          </div>
         </div>
 
         <div className="mb-3 grid grid-cols-2 gap-2 rounded-full bg-white/10 p-1">
