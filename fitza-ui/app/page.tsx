@@ -976,37 +976,37 @@ export default function Page() {
             <div className="max-w-3xl">
               <h1 className="mb-6 text-3xl font-bold leading-tight md:text-5xl lg:text-6xl">
                 <span className="hero-title-animate">
-                  Know Your Best Look
+                  Stop Guessing.
                   <br />
-                  Before You Walk Out
+                  Dress Like You Mean It.
                 </span>
               </h1>
 
               <p className="mb-8 max-w-xl text-base text-white/75 md:text-lg">
-                Fitza helps you feel confident in what you wear by giving quick, clear feedback on your outfit before the moment matters.
+                Fitza scores your outfit in real-time, breaks down what works and what doesn&apos;t, and tells you exactly how to fix it — no stylist, no second-guessing.
               </p>
 
-              <div className="relative flex flex-wrap items-start gap-3">
-                <div className="flex flex-col items-start gap-3">
+              <div className="flex flex-col items-start gap-4">
+                <div className="flex flex-wrap gap-3">
                   <button
                     onClick={() => setShowConsentModal(true)}
                     className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
                   >
-                    Try Fitza
+                    Try Fitza Free
                   </button>
                   <Link
                     href="/generate"
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-sky-400/50 px-6 py-3 font-semibold text-sky-300 transition hover:bg-sky-400/10"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-sky-400/50 bg-sky-400/10 px-6 py-3 font-semibold text-sky-300 transition hover:bg-sky-400/20"
                   >
                     <Sparkles size={16} />
-                    Generate Outfit
+                    Generate an Outfit
                   </Link>
                 </div>
                 <button
                   onClick={() => setShowExtGuide(true)}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
+                  className="cursor-pointer text-sm text-white/45 transition hover:text-white/80"
                 >
-                  🛍 Shopping with Fitza
+                  🛍 Shop smarter with Fitza →
                 </button>
               </div>
 
@@ -1078,21 +1078,21 @@ export default function Page() {
 
           <div ref={featuresRef} data-section="features" className="flex min-h-screen snap-start items-center px-6 md:px-16">
             <div className="w-full max-w-6xl">
-              <h1 className="mb-6 text-4xl font-bold md:text-6xl">How Fitza Helps You Choose</h1>
+              <h1 className="mb-6 text-4xl font-bold md:text-6xl">What Fitza Actually Does</h1>
 
               <p className="mb-14 max-w-2xl text-white/70">
-                From a quick outfit check to clear styling guidance, Fitza helps you feel more certain about what you wear.
+                Real feedback. No fluff. No &ldquo;you look fine&rdquo; from someone who doesn&apos;t want the drama.
               </p>
 
               <div className="relative mt-12 max-w-3xl">
                 <div className="absolute bottom-0 left-5 top-0 w-px bg-white/20" />
                 <div className="relative grid gap-8">
                   {[
-                    ["Check Your Look", "Open Fitza when you want a second opinion before heading out."],
-                    ["See the Whole Outfit", "Review how your pieces work together as one complete look."],
-                    ["Understand the Balance", "Get a clearer sense of what feels polished, coordinated, or unfinished."],
-                    ["Compare With Confidence", "Use a simple rating to decide whether to keep, adjust, or try another outfit."],
-                    ["Get Style Direction", "Receive practical suggestions that help you improve the look without overthinking it."],
+                    ["Point Your Camera", "Aim at your full outfit — Fitza starts reading your look instantly. No upload, no waiting."],
+                    ["Get a Real Score", "See a live score for color harmony and how well your pieces actually go together."],
+                    ["Find Out What's Off", "Fitza tells you exactly what's working and what isn't — specific, not vague."],
+                    ["Fix It or Own It", "Swap a piece, try a different color, or wear it with full confidence. Your move."],
+                    ["Generate Something New", "Stuck for ideas? Describe an outfit and Fitza creates it for you on the spot."],
                   ].map(([title, desc], index) => (
                     <div key={title} className="relative flex gap-5 pl-14">
                       <div className="absolute left-0 top-0 grid h-10 w-10 place-items-center rounded-full border border-sky-300/60 bg-black/70 text-sm font-semibold text-sky-200 backdrop-blur">
@@ -1111,17 +1111,17 @@ export default function Page() {
 
           <div ref={impactRef} data-section="impact" className="flex min-h-screen snap-start items-center px-6 md:px-16">
             <div className="w-full max-w-6xl">
-              <h1 className="mb-6 text-4xl font-bold md:text-6xl">Feel Confident in Every Look</h1>
+              <h1 className="mb-6 text-4xl font-bold md:text-6xl">You&apos;ll Actually Dress Better</h1>
 
               <p className="mb-14 max-w-2xl text-white/70">
-                Fitza AI helps you understand what feels polished, balanced, and ready to wear before you step out.
+                Whether it&apos;s a first date, a job interview, or just Tuesday — looking put-together shouldn&apos;t require a fashion degree.
               </p>
 
               <div className="grid gap-6 md:grid-cols-3">
                 {[
-                  ["Dress With Clarity", "See whether your outfit feels coordinated, balanced, and put together."],
-                  ["Save Time Choosing", "Get quick feedback when you are deciding between looks or finishing an outfit."],
-                  ["Shop More Intentionally", "Understand what works with your style before adding new pieces to your wardrobe."],
+                  ["No More 'Does This Look Okay?'", "Get an honest answer in seconds — not a polite lie from someone who doesn't want the conversation."],
+                  ["Stop Wasting Time Getting Dressed", "Know what works before you're already running late. Find the winner faster, every time."],
+                  ["Build a Wardrobe That Makes Sense", "Generate outfit ideas, see what goes together, and stop buying things that don't match anything."],
                 ].map(([title, desc]) => (
                   <div key={title} className="rounded-lg bg-white/10 p-6 backdrop-blur">
                     <h2 className="mb-2 text-lg font-semibold">{title}</h2>
@@ -1136,9 +1136,9 @@ export default function Page() {
             <div className="grid w-full max-w-6xl gap-10 md:grid-cols-[0.9fr_1.1fr] md:items-center">
               <div>
                 <p className="mb-4 text-sm font-semibold uppercase text-sky-300">About Fitza</p>
-                <h1 className="mb-6 text-4xl font-bold md:text-6xl">From Class Project to Your Outfit Assistant</h1>
+                <h1 className="mb-6 text-4xl font-bold md:text-6xl">Built by Students Who Got Tired of Guessing</h1>
                 <p className="max-w-xl text-base leading-7 text-white/75 md:text-lg">
-                  Fitza began as a student-built idea with a practical goal: help people answer one everyday question with more confidence.
+                  We stood in front of mirrors every morning asking the same question. Eventually, we just built something that answers it.
                 </p>
               </div>
 
@@ -1146,9 +1146,9 @@ export default function Page() {
                 <div className="absolute bottom-2 left-3 top-2 w-px bg-white/20" />
 
                 {[
-                  ["Classroom start", "A simple prototype for turning outfit feedback into something fast, visual, and easy to understand."],
-                  ["Real customer problem", "The idea grew around everyday moments: choosing an outfit, checking a look, or deciding what to buy next."],
-                  ["Consumer product vision", "Fitza is becoming a personal styling companion built for real wardrobes, real choices, and real confidence."],
+                  ["It started in class", "A prototype. A camera. A wild idea that an AI could score an outfit better than asking your roommate."],
+                  ["Turns out everyone has this problem", "We shared it, and people got it immediately. Nobody wants to leave the house unsure. So we kept building."],
+                  ["Now it's your personal stylist", "Real-time scoring, AI outfit generation, and smart shopping suggestions — all in one place, all free to try."],
                 ].map(([title, desc]) => (
                   <div key={title} className="relative pb-9 last:pb-0">
                     <div className="absolute -left-10 top-1 h-6 w-6 rounded-full border border-sky-300/70 bg-black shadow-[0_0_22px_rgba(56,189,248,0.35)]" />
@@ -1166,15 +1166,15 @@ export default function Page() {
             <div className="relative flex w-full max-w-md flex-col rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl">
               <div className="mb-2 flex items-center gap-3">
                 <Camera className="shrink-0 text-sky-300" size={24} />
-                <h2 className="text-xl font-bold">Webcam Access Request</h2>
+                <h2 className="text-xl font-bold">We need your camera</h2>
               </div>
 
               <p className="mb-4 text-sm leading-6 text-white/70">
-                To score your outfit, Fitza will access your camera and capture frames for real-time analysis. This means your image will be briefly processed on our servers.
+                Fitza reads your outfit live through your camera — that&apos;s how it scores in real-time. Your frames are sent to our server for analysis and deleted immediately after.
               </p>
 
               <p className="mb-6 rounded-lg border border-sky-400/20 bg-sky-400/10 px-4 py-3 text-sm leading-6 text-sky-200">
-                <span className="font-semibold">No data is retained.</span> All captured frames are permanently deleted from our servers immediately after scoring is complete. We do not store, share, or use your image for any other purpose.
+                <span className="font-semibold">We don&apos;t save your images.</span> Every frame is deleted the moment scoring is done. We don&apos;t store it, sell it, or look at it.
               </p>
 
               <div className="flex gap-3">
@@ -1182,13 +1182,13 @@ export default function Page() {
                   onClick={() => { setShowConsentModal(false); setEntered(true) }}
                   className="flex-1 cursor-pointer rounded-full bg-white py-3 font-semibold text-black transition hover:bg-sky-100"
                 >
-                  Accept
+                  Let&apos;s Go
                 </button>
                 <button
                   onClick={() => setShowConsentModal(false)}
                   className="flex-1 cursor-pointer rounded-full border border-white/25 py-3 font-semibold text-white transition hover:bg-white/10"
                 >
-                  Decline
+                  Not Now
                 </button>
               </div>
             </div>

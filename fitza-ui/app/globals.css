@@ -33,7 +33,7 @@ body {
   white-space: nowrap;
   border-right: 0.08em solid currentColor;
   clip-path: inset(0 100% 0 0);
-  animation: hero-title-type 3.5s steps(38, end) infinite, hero-title-cursor 800ms step-end infinite;
+  animation: hero-title-type 3.5s steps(42, end) infinite, hero-title-cursor 800ms step-end infinite;
   will-change: clip-path;
 }
 
