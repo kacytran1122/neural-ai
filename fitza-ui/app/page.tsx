@@ -226,7 +226,7 @@ export default function Page() {
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
   // const [showExtensionModal, setShowExtensionModal] = useState(false)
   // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
-  const [showComingSoon, setShowComingSoon] = useState(false)
+  const [showExtGuide, setShowExtGuide] = useState(false)
   const [showConsentModal, setShowConsentModal] = useState(false)
   const [tutorialStep, setTutorialStep] = useState(0)
   const [scanLimitReached, setScanLimitReached] = useState(false)
@@ -1023,17 +1023,41 @@ export default function Page() {
                   Try Fitza
                 </button>
                 <button
-                  onClick={() => {
-                    setShowComingSoon(true)
-                    setTimeout(() => setShowComingSoon(false), 3000)
-                  }}
+                  onClick={() => setShowExtGuide((v) => !v)}
                   className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
                 >
-                  Shopping with Fitza
+                  🛍 Shopping with Fitza
                 </button>
-                {showComingSoon && (
-                  <div className="absolute -bottom-12 left-0 rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold text-sky-200 backdrop-blur-sm ring-1 ring-white/15">
-                    Coming Soon. Stay tuned!
+
+                {showExtGuide && (
+                  <div className="absolute left-0 top-full mt-3 z-20 w-80 rounded-2xl border border-white/15 bg-[#0a0a0a]/95 p-5 shadow-2xl backdrop-blur-sm">
+                    <button
+                      onClick={() => setShowExtGuide(false)}
+                      className="absolute right-3 top-3 text-white/30 hover:text-white/70 transition text-lg leading-none"
+                    >
+                      ✕
+                    </button>
+                    <p className="mb-3 font-bold text-white">Fitza Chrome Extension</p>
+                    <p className="mb-4 text-sm text-white/60 leading-relaxed">
+                      Shop smarter — Fitza overlays colour-match suggestions directly on Amazon, SHEIN, Temu, and Walmart product pages.
+                    </p>
+                    <ol className="mb-5 space-y-2 text-sm text-white/70">
+                      <li className="flex gap-2"><span className="text-sky-400 font-bold">1.</span> Install the extension from the Chrome Web Store.</li>
+                      <li className="flex gap-2"><span className="text-sky-400 font-bold">2.</span> Open any product page on a supported site.</li>
+                      <li className="flex gap-2"><span className="text-sky-400 font-bold">3.</span> Click <span className="font-semibold text-white">Fitza: Build Your Formal Look</span> near the Add to Cart button.</li>
+                      <li className="flex gap-2"><span className="text-sky-400 font-bold">4.</span> Pick your style preferences and let Fitza suggest matching pieces.</li>
+                    </ol>
+                    <a
+                      href="https://chromewebstore.google.com/detail/fitza-outfit-match/dkdkfhgdkgkcfhapbfonfleliapleboc"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-center gap-2 rounded-full bg-sky-400 px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-sky-300"
+                    >
+                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z"/>
+                      </svg>
+                      Add to Chrome — It&rsquo;s Free
+                    </a>
                   </div>
                 )}
               </div>
