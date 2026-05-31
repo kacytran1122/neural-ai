@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSession } from "next-auth/react"
-import { Camera, HelpCircle, Sparkles } from "lucide-react"
+import { ArrowRight, Camera, HelpCircle, Sparkles, Upload } from "lucide-react"
+import Link from "next/link"
 
 type Detection = {
   label: string
@@ -37,6 +38,12 @@ type OutfitScore = {
   verdict: string
 }
 
+type PoseGuide = {
+  quality: number
+  suggestions: string[]
+  ready: boolean
+}
+
 type AnalyzeResponse = {
   personDetected: boolean
   personCount: number
@@ -49,6 +56,7 @@ type AnalyzeResponse = {
   fitContext: string
   recommendation: string
   coverage?: string
+  poseGuide?: PoseGuide
 }
 
 // ── Recommendation bank ────────────────────────────────────────────────────
@@ -57,32 +65,32 @@ type AnalyzeResponse = {
 
 const RECOMMENDATION_BANK: Record<string, string[]> = {
   harmony_low: [
-    "Colour harmony is the piece to improve first. Repeat one visible colour from your top — echo it in your shoes, belt, or bag to pull the look together.",
+    "Colour harmony is the piece to improve first. Repeat one visible colour from your top -echo it in your shoes, belt, or bag to pull the look together.",
     "Your palette is competing with itself. Anchor the outfit with one neutral (white, beige, or grey) and keep accent colours to two at most.",
-    "Try a tonal approach — different shades of the same hue instantly lift colour harmony without needing a full outfit change.",
+    "Try a tonal approach -different shades of the same hue instantly lift colour harmony without needing a full outfit change.",
     "The colours clash slightly. A classic fix: match your shoe colour to one item already in the outfit to create a visual loop.",
   ],
   compat_low: [
-    "Item compatibility is holding the look back. Keep silhouettes in the same family — if one piece is relaxed, soften the rest to match.",
-    "Your pieces are speaking different style languages. Pick one clear vibe — casual, smart-casual, or formal — and dress every item to it.",
-    "Proportions are slightly off. An oversized top pairs best with slim or tapered bottoms, and vice versa — try balancing the volumes.",
+    "Item compatibility is holding the look back. Keep silhouettes in the same family -if one piece is relaxed, soften the rest to match.",
+    "Your pieces are speaking different style languages. Pick one clear vibe -casual, smart-casual, or formal -and dress every item to it.",
+    "Proportions are slightly off. An oversized top pairs best with slim or tapered bottoms, and vice versa -try balancing the volumes.",
     "Mixing too many textures at once can clash. Let one textured piece lead and keep everything else clean and simple around it.",
   ],
   both_low: [
     "Start with a clean base: one neutral top (white, grey, or navy) plus well-fitting dark jeans covers most contexts and scores well.",
     "Strip back to two pieces you know work together, then add a third only if it shares at least one colour or silhouette quality with the others.",
-    "When in doubt, go monochromatic — head-to-toe in one colour or close tones reads as intentional and scores high on both metrics.",
+    "When in doubt, go monochromatic -head-to-toe in one colour or close tones reads as intentional and scores high on both metrics.",
   ],
   good: [
-    "Solid coordination. A single tonal accessory — bag, watch, or scarf — in a colour already in your outfit would tie it together further.",
+    "Solid coordination. A single tonal accessory -bag, watch, or scarf -in a colour already in your outfit would tie it together further.",
     "Good balance. To sharpen it, check proportions: a cropped top with high-waisted bottoms or a tucked shirt creates intentional structure.",
-    "Looking cohesive. The next lever is fit — even well-matched pieces fall flat when the sizing is a touch off.",
-    "Well put together. One finishing detail — a clean leather belt or minimal jewellery — often closes the gap between good and great.",
+    "Looking cohesive. The next lever is fit -even well-matched pieces fall flat when the sizing is a touch off.",
+    "Well put together. One finishing detail -a clean leather belt or minimal jewellery -often closes the gap between good and great.",
   ],
   strong: [
-    "Strong look overall. One detail — a belt, minimal jewellery, or clean shoes — often pushes a great outfit to memorable.",
+    "Strong look overall. One detail -a belt, minimal jewellery, or clean shoes -often pushes a great outfit to memorable.",
     "Your colour harmony and compatibility are both in great shape. Texture contrast is the next move: try matte against a subtle sheen.",
-    "Excellent coordination. Wear it with confidence — that's the last piece the outfit needs.",
+    "Excellent coordination. Wear it with confidence -that's the last piece the outfit needs.",
     "This look scores well because every piece earns its place. Next time, try one unexpected accent colour to give it a signature edge.",
   ],
 }
@@ -99,7 +107,7 @@ function selectRecommendation(score: OutfitScore, seen: Set<string>): string | n
   const pool = RECOMMENDATION_BANK[context]
   let available = pool.filter((r) => !seen.has(r))
   if (!available.length) {
-    // All tips in this context seen — cycle by clearing this pool from seen
+    // All tips in this context seen -cycle by clearing this pool from seen
     pool.forEach((r) => seen.delete(r))
     available = [...pool]
   }
@@ -164,7 +172,7 @@ const isCameraModeDisabled = (mode: CameraMode, isPhone: boolean | null) => {
 }
 
 export default function Page() {
-  const { data: session } = useSession()
+  const { data: session, status: sessionStatus } = useSession()
   const userIdRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -226,8 +234,20 @@ export default function Page() {
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
   // const [showExtensionModal, setShowExtensionModal] = useState(false)
   // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
-  const [showComingSoon, setShowComingSoon] = useState(false)
+  const [showExtGuide, setShowExtGuide] = useState(false)
   const [showConsentModal, setShowConsentModal] = useState(false)
+  const [showMeasurementsModal, setShowMeasurementsModal] = useState(false)
+  const [userHeightInput, setUserHeightInput] = useState("")
+  const [userWidthInput, setUserWidthInput] = useState("")
+  const userMeasurementsRef = useRef<{ heightCm: number; widthCm: number } | null>(null)
+  const [poseGuide, setPoseGuide] = useState<PoseGuide | null>(null)
+  const [walkStep, setWalkStep] = useState<number | null>(null)
+
+  const GUEST_SCAN_LIMIT = 3
+  const [guestScans, setGuestScans] = useState(0)
+  const [showGuestLimitModal, setShowGuestLimitModal] = useState(false)
+
+  const isGuest = sessionStatus !== "loading" && !session
 
   const homeRef = useRef<HTMLDivElement>(null)
   const featuresRef = useRef<HTMLDivElement>(null)
@@ -306,6 +326,7 @@ export default function Page() {
     setDetections(boxes)
     setFitContext(result.fitContext)
     setAnalysisError("")
+    setPoseGuide(result.poseGuide ?? null)
 
     if (result.score.overall <= 0) {
       if (scoringWindowRef.current) {
@@ -392,7 +413,7 @@ export default function Page() {
             rec = data.recommendation ?? null
           }
         } catch {
-          // network error — fall through to static bank
+          // network error -fall through to static bank
         }
         if (!rec) rec = selectRecommendation(finalScore, seenRecommendations.current)
         if (rec) {
@@ -425,6 +446,10 @@ export default function Page() {
     try {
       const formData = new FormData()
       formData.append("image", blob, "camera-frame.jpg")
+      if (userMeasurementsRef.current) {
+        formData.append("userHeightCm", String(userMeasurementsRef.current.heightCm))
+        formData.append("userWidthCm",  String(userMeasurementsRef.current.widthCm))
+      }
 
       const headers: HeadersInit = {}
       if (userIdRef.current) headers["x-user-id"] = userIdRef.current
@@ -446,7 +471,7 @@ export default function Page() {
       const result = (await response.json()) as AnalyzeResponse
       const boxes = result.personDetected ? normalizeDetections(result) : []
 
-      const SHIRT_LABELS = new Set(["top", "torso", "left_shoulder", "right_shoulder", "left_forearm", "right_forearm"])
+      const SHIRT_LABELS = new Set(["top", "torso", "left_shoulder", "right_shoulder", "left_arm", "right_arm", "left_forearm", "right_forearm"])
       const PANTS_LABELS = new Set(["bottom", "left_thigh", "right_thigh", "left_shin", "right_shin"])
       const hasShirt = boxes.some(b => SHIRT_LABELS.has(b.label))
       const hasPants = boxes.some(b => PANTS_LABELS.has(b.label))
@@ -455,7 +480,7 @@ export default function Page() {
           {
             ...result,
             score: { overall: 0, colorHarmony: 0, compatibility: 0, verdict: "Show top and bottom" },
-            fitContext: hasShirt ? "Step back — need to see pants too" : "Position full outfit in frame",
+            fitContext: hasShirt ? "Step back -need to see pants too" : "Position full outfit in frame",
           },
           boxes.filter(b => b.label === "person"),
         )
@@ -465,7 +490,7 @@ export default function Page() {
     } catch {
       scoringGraceRef.current += 1
       if (scoringGraceRef.current < 4) {
-        setAnalysisError("Connection slow — retrying…")
+        setAnalysisError("Connection slow -retrying…")
       } else {
         currentDetections.current = []
         renderBoxes.current = []
@@ -618,6 +643,7 @@ export default function Page() {
     setShowRecommendation(false)
     setFitContext("Starting camera")
     setAnalysisError("")
+    setPoseGuide(null)
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setFitContext("Camera permission needed")
@@ -719,9 +745,9 @@ export default function Page() {
             setAnalysisError("")
             return
           }
-          // 503 = backend running but Flask still loading — keep polling
+          // 503 = backend running but Flask still loading -keep polling
         } catch {
-          // ECONNREFUSED or AbortError — backend not yet reachable, keep trying
+          // ECONNREFUSED or AbortError -backend not yet reachable, keep trying
           if (cancelled) return
         }
         await new Promise<void>((r) => window.setTimeout(r, POLL_MS))
@@ -730,7 +756,7 @@ export default function Page() {
         setApiStatus("error")
         setAnalysisError(
           backendReachable
-            ? "ML model is still loading — this can take a few minutes on first run. Reload when ready."
+            ? "ML model is still loading -this can take a few minutes on first run. Reload when ready."
             : "Could not reach Fitza AI. Make sure the backend is running on port 3001."
         )
       }
@@ -738,7 +764,7 @@ export default function Page() {
 
     poll()
     return () => { cancelled = true }
-  }, [entered, cameraMode])
+  }, [entered])
 
   useEffect(() => {
     if (!entered || apiStatus !== "ready") return
@@ -831,10 +857,112 @@ export default function Page() {
     syncActiveTab()
   }, [syncActiveTab])
 
+  useEffect(() => {
+    const stored = parseInt(localStorage.getItem("fitza-guest-scans") || "0", 10)
+    setGuestScans(stored)
+  }, [])
+
+  const walkthroughOverlay = walkStep !== null ? (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 px-4 pb-8 backdrop-blur-sm">
+      <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0a0a0a] p-6 shadow-2xl">
+        {/* Progress dots */}
+        <div className="mb-6 flex justify-center gap-1.5">
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className={`h-1.5 rounded-full transition-all duration-300 ${
+                i === walkStep
+                  ? "w-5 bg-sky-400"
+                  : i < walkStep
+                    ? "w-1.5 bg-sky-400/40"
+                    : "w-1.5 bg-white/20"
+              }`}
+            />
+          ))}
+        </div>
+
+        {/* Illustration */}
+        <div className="mb-5 flex h-24 items-center justify-center">
+          {walkStep === 0 && <Camera size={60} className="text-sky-300" />}
+          {walkStep === 1 && (
+            <svg viewBox="0 0 80 192" fill="none" xmlns="http://www.w3.org/2000/svg"
+                 className="h-20 w-auto text-sky-300" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="40" cy="14" r="11" stroke="currentColor" strokeWidth="3"/>
+              <line x1="40" y1="25" x2="40" y2="93" stroke="currentColor" strokeWidth="3.5"/>
+              <line x1="40" y1="38" x2="14" y2="46" stroke="currentColor" strokeWidth="3"/>
+              <line x1="14" y1="46" x2="6"  y2="84" stroke="currentColor" strokeWidth="2.5"/>
+              <line x1="40" y1="38" x2="66" y2="46" stroke="currentColor" strokeWidth="3"/>
+              <line x1="66" y1="46" x2="74" y2="84" stroke="currentColor" strokeWidth="2.5"/>
+              <line x1="26" y1="93" x2="54" y2="93" stroke="currentColor" strokeWidth="3"/>
+              <line x1="31" y1="93"  x2="26" y2="142" stroke="currentColor" strokeWidth="2.5"/>
+              <line x1="26" y1="142" x2="19" y2="187" stroke="currentColor" strokeWidth="2.5"/>
+              <line x1="49" y1="93"  x2="54" y2="142" stroke="currentColor" strokeWidth="2.5"/>
+              <line x1="54" y1="142" x2="61" y2="187" stroke="currentColor" strokeWidth="2.5"/>
+            </svg>
+          )}
+          {walkStep === 2 && (
+            <div className="text-center">
+              <span className="text-6xl font-bold text-white leading-none">76</span>
+              <span className="text-2xl text-white/35"> / 100</span>
+              <p className="mt-2 text-xs text-sky-300 uppercase tracking-wide">Strong match</p>
+            </div>
+          )}
+          {walkStep === 3 && <HelpCircle size={60} className="text-sky-300" />}
+        </div>
+
+        {/* Text */}
+        <h3 className="mb-2 text-lg font-bold text-white">
+          {[
+            "Point your camera at your outfit",
+            "Match the pose guide",
+            "Watch your outfit score",
+            "Get a personalized styling tip",
+          ][walkStep]}
+        </h3>
+        <p className="mb-6 text-sm leading-6 text-white/60">
+          {[
+            "Stand in good lighting with your full outfit visible — top and bottom both in frame. Fitza reads your look in real time, no uploads needed.",
+            "A silhouette appears when you step into frame. Stand straight, face forward, and let your arms hang naturally. It turns green when your pose is ready for scanning.",
+            "Fitza scans for about 20 seconds, then locks in a score out of 100 — breaking down color harmony and how well your pieces actually go together.",
+            "After scoring, tap the glowing help button in the score panel. You'll get an AI recommendation tailored to exactly what Fitza sees you wearing right now.",
+          ][walkStep]}
+        </p>
+
+        {/* Navigation */}
+        <div className="flex gap-3">
+          <button
+            onClick={() => {
+              localStorage.setItem("fitza-walk-done", "1")
+              setWalkStep(null)
+              if (!entered) setShowMeasurementsModal(true)
+            }}
+            className="flex-1 cursor-pointer rounded-full border border-white/20 py-2.5 text-sm font-semibold text-white/45 transition hover:border-white/40 hover:text-white"
+          >
+            Skip
+          </button>
+          <button
+            onClick={() => {
+              if (walkStep < 3) {
+                setWalkStep(walkStep + 1)
+              } else {
+                localStorage.setItem("fitza-walk-done", "1")
+                setWalkStep(null)
+                if (!entered) setShowMeasurementsModal(true)
+              }
+            }}
+            className="flex-[2] cursor-pointer rounded-full bg-sky-400 py-2.5 text-sm font-semibold text-black transition hover:bg-sky-300"
+          >
+            {walkStep < 3 ? "Next →" : "Let's go!"}
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null
+
   if (!entered) {
     return (
       <div className="relative h-screen w-screen overflow-hidden text-white">
-        {/* Extension modal — Coming Soon
+        {/* Extension modal -Coming Soon
         {showExtensionModal && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
@@ -875,7 +1003,7 @@ export default function Page() {
                     <ol className="mb-6 space-y-4">
                       {[
                         ["Open the Chrome Web Store", "Click the button below to go straight to the Fitza listing."],
-                        ["Click \"Add to Chrome\"", "Confirm the permissions prompt — the extension only reads Amazon product pages."],
+                        ["Click \"Add to Chrome\"", "Confirm the permissions prompt -the extension only reads Amazon product pages."],
                         ["Shop on Amazon", "Visit any clothing product and Fitza appears automatically near the cart."],
                       ].map(([step, desc], i) => (
                         <li key={step} className="flex gap-3">
@@ -883,7 +1011,7 @@ export default function Page() {
                             {i + 1}
                           </span>
                           <span className="text-sm leading-6 text-white/80">
-                            <strong className="text-white">{step}</strong> — {desc}
+                            <strong className="text-white">{step}</strong> -{desc}
                           </span>
                         </li>
                       ))}
@@ -906,21 +1034,21 @@ export default function Page() {
                 ) : (
                   <>
                     <p className="mb-6 text-sm leading-6 text-white/60">
-                      No install required. Drag one button to your browser bar — then click it on any Amazon product page for instant outfit suggestions.
+                      No install required. Drag one button to your browser bar -then click it on any Amazon product page for instant outfit suggestions.
                     </p>
                     <ol className="mb-6 space-y-4">
                       {[
                         ["Show your bookmarks bar", "Chrome / Edge: Ctrl+Shift+B  ·  Mac: ⌘+Shift+B"],
                         ["Open the install page", "Click the button below to open the Fitza bookmarklet page."],
                         ["Drag to your bar", "Drag the blue \"Fitza Outfit Match\" button onto your bookmarks bar."],
-                        ["Use it on Amazon", "Open any clothing product page and click the bookmark — done."],
+                        ["Use it on Amazon", "Open any clothing product page and click the bookmark -done."],
                       ].map(([step, desc], i) => (
                         <li key={step} className="flex gap-3">
                           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-300">
                             {i + 1}
                           </span>
                           <span className="text-sm leading-6 text-white/80">
-                            <strong className="text-white">{step}</strong> — {desc}
+                            <strong className="text-white">{step}</strong> -{desc}
                           </span>
                         </li>
                       ))}
@@ -967,6 +1095,16 @@ export default function Page() {
                 </button>
               ))}
             </div>
+            {isGuest ? (
+              <Link
+                href="/login"
+                className="rounded-full border border-white/25 px-4 py-1.5 text-xs font-semibold text-white/70 transition hover:border-white/50 hover:text-white"
+              >
+                Log in
+              </Link>
+            ) : session ? (
+              <span className="text-xs text-sky-300/70 font-medium">Signed in</span>
+            ) : null}
           </div>
         </div>
 
@@ -975,58 +1113,162 @@ export default function Page() {
             <div className="max-w-3xl">
               <h1 className="mb-6 text-3xl font-bold leading-tight md:text-5xl lg:text-6xl">
                 <span className="hero-title-animate">
-                  Know Your Best Look
+                  Fit Your Best
                   <br />
-                  Before You Walk Out
+                  Shine with Zest
                 </span>
               </h1>
 
               <p className="mb-8 max-w-xl text-base text-white/75 md:text-lg">
-                Fitza helps you feel confident in what you wear by giving quick, clear feedback on your outfit before the moment matters.
+                Fitza scores your outfit in real-time, breaks down what works and what doesn&apos;t, and tells you exactly how to fix it. No stylist. No second-guessing.
               </p>
 
-              <div className="relative flex flex-wrap gap-3">
+              <div className="flex flex-col items-start gap-6">
+                {/* Primary CTA */}
+                <div className="flex flex-col gap-1.5">
+                  <button
+                    onClick={() => {
+                      if (isGuest && guestScans >= GUEST_SCAN_LIMIT) {
+                        setShowGuestLimitModal(true)
+                        return
+                      }
+                      setWalkStep(0)
+                    }}
+                    className="group inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-white px-7 py-3.5 text-base font-semibold text-black transition hover:bg-sky-100 active:scale-95"
+                  >
+                    Try Fitza Free
+                    <ArrowRight size={16} className="transition group-hover:translate-x-0.5" />
+                  </button>
+                  {isGuest && (
+                    <p className="text-xs text-white/35 pl-1">
+                      {Math.max(0, GUEST_SCAN_LIMIT - guestScans)} free scan{Math.max(0, GUEST_SCAN_LIMIT - guestScans) !== 1 ? "s" : ""} remaining ·{" "}
+                      <Link href="/login" className="underline hover:text-white/60">Log in for unlimited</Link>
+                    </p>
+                  )}
+                </div>
+
+                {/* Feature cards */}
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <Link
+                    href="/generate"
+                    className="group flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/5 px-5 py-3.5 backdrop-blur-sm transition hover:border-sky-400/40 hover:bg-sky-400/5"
+                  >
+                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-400/15 text-sky-300">
+                      <Sparkles size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white">Generate an Outfit</p>
+                      <p className="text-xs text-white/40">Describe it, Fitza renders it</p>
+                    </div>
+                    <ArrowRight size={14} className="ml-1 shrink-0 text-white/20 transition group-hover:translate-x-0.5 group-hover:text-sky-300" />
+                  </Link>
+
+                  <Link
+                    href="/wardrobe"
+                    className="group flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/5 px-5 py-3.5 backdrop-blur-sm transition hover:border-violet-400/40 hover:bg-violet-400/5"
+                  >
+                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-400/15 text-violet-300">
+                      <Upload size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white">Visualize My Wardrobe</p>
+                      <p className="text-xs text-white/40">Upload clothes, get AI looks</p>
+                    </div>
+                    <ArrowRight size={14} className="ml-1 shrink-0 text-white/20 transition group-hover:translate-x-0.5 group-hover:text-violet-300" />
+                  </Link>
+                </div>
+
                 <button
-                  onClick={() => setShowConsentModal(true)}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black transition hover:bg-sky-100"
+                  onClick={() => setShowExtGuide(true)}
+                  className="cursor-pointer text-sm text-white/45 transition hover:text-white/80"
                 >
-                  Try Fitza
+                  🛍 Shop smarter with Fitza →
                 </button>
-                <button
-                  onClick={() => {
-                    setShowComingSoon(true)
-                    setTimeout(() => setShowComingSoon(false), 3000)
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
-                >
-                  Shopping with Fitza
-                </button>
-                {showComingSoon && (
-                  <div className="absolute -bottom-12 left-0 rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold text-sky-200 backdrop-blur-sm ring-1 ring-white/15">
-                    Coming Soon. Stay tuned!
-                  </div>
-                )}
               </div>
+
+              {showExtGuide && (
+                <div
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
+                  onClick={() => setShowExtGuide(false)}
+                >
+                  <div
+                    className="relative w-full max-w-md rounded-3xl border border-white/15 bg-[#0d0d0d] p-8 shadow-2xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      onClick={() => setShowExtGuide(false)}
+                      className="absolute right-4 top-4 text-white/30 hover:text-white/70 transition text-xl leading-none"
+                    >
+                      ✕
+                    </button>
+
+                    <div className="mb-5 flex items-center gap-3">
+                      <span className="text-3xl">🛍</span>
+                      <div>
+                        <p className="font-bold text-white text-lg">Shopping with Fitza</p>
+                        <p className="text-xs text-white/40">Chrome Extension</p>
+                      </div>
+                    </div>
+
+                    <p className="mb-6 text-sm text-white/60 leading-relaxed">
+                      Fitza overlays colour-match suggestions directly on product pages so you can build a complete outfit while you shop.
+                    </p>
+
+                    <div className="mb-6 flex gap-2 flex-wrap">
+                      {["Amazon", "SHEIN", "Temu", "Walmart"].map((site) => (
+                        <span key={site} className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/50">
+                          {site}
+                        </span>
+                      ))}
+                    </div>
+
+                    <ol className="mb-7 space-y-3">
+                      {[
+                        "Install the extension from the Chrome Web Store.",
+                        "Go to any product page on a supported shopping site.",
+                        'Click the "Fitza: Build Your Formal Look" button near Add to Cart.',
+                        "Choose your style and let Fitza suggest colour-matched pieces.",
+                      ].map((step, i) => (
+                        <li key={i} className="flex gap-3 text-sm text-white/70">
+                          <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-400">
+                            {i + 1}
+                          </span>
+                          {step}
+                        </li>
+                      ))}
+                    </ol>
+
+                    <a
+                      href="https://chromewebstore.google.com/detail/fitza-outfit-match/dkdkfhgdkgkcfhapbfonfleliapleboc"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-center gap-2 rounded-full bg-sky-400 px-5 py-3 text-sm font-semibold text-black transition hover:bg-sky-300"
+                    >
+                      Add to Chrome, It&rsquo;s Free
+                    </a>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
           <div ref={featuresRef} data-section="features" className="flex min-h-screen snap-start items-center px-6 md:px-16">
             <div className="w-full max-w-6xl">
-              <h1 className="mb-6 text-4xl font-bold md:text-6xl">How Fitza Helps You Choose</h1>
+              <h1 className="mb-6 text-4xl font-bold md:text-6xl">What Fitza Actually Does</h1>
 
               <p className="mb-14 max-w-2xl text-white/70">
-                From a quick outfit check to clear styling guidance, Fitza helps you feel more certain about what you wear.
+                Real feedback. No fluff. No &ldquo;you look fine&rdquo; from someone who doesn&apos;t want the drama.
               </p>
 
               <div className="relative mt-12 max-w-3xl">
                 <div className="absolute bottom-0 left-5 top-0 w-px bg-white/20" />
                 <div className="relative grid gap-8">
                   {[
-                    ["Check Your Look", "Open Fitza when you want a second opinion before heading out."],
-                    ["See the Whole Outfit", "Review how your pieces work together as one complete look."],
-                    ["Understand the Balance", "Get a clearer sense of what feels polished, coordinated, or unfinished."],
-                    ["Compare With Confidence", "Use a simple rating to decide whether to keep, adjust, or try another outfit."],
-                    ["Get Style Direction", "Receive practical suggestions that help you improve the look without overthinking it."],
+                    ["Point Your Camera", "Aim at your full outfit. Fitza starts reading your look instantly. No upload, no waiting."],
+                    ["Get a Real Score", "See a live score for color harmony and how well your pieces actually go together."],
+                    ["Find Out What's Off", "Fitza tells you exactly what's working and what isn't. Specific, not vague."],
+                    ["Fix It or Own It", "Swap a piece, try a different color, or wear it with full confidence. Your move."],
+                    ["Generate Something New", "Stuck for ideas? Describe an outfit and Fitza creates it for you on the spot."],
                   ].map(([title, desc], index) => (
                     <div key={title} className="relative flex gap-5 pl-14">
                       <div className="absolute left-0 top-0 grid h-10 w-10 place-items-center rounded-full border border-sky-300/60 bg-black/70 text-sm font-semibold text-sky-200 backdrop-blur">
@@ -1045,17 +1287,17 @@ export default function Page() {
 
           <div ref={impactRef} data-section="impact" className="flex min-h-screen snap-start items-center px-6 md:px-16">
             <div className="w-full max-w-6xl">
-              <h1 className="mb-6 text-4xl font-bold md:text-6xl">Feel Confident in Every Look</h1>
+              <h1 className="mb-6 text-4xl font-bold md:text-6xl">You&apos;ll Actually Dress Better</h1>
 
               <p className="mb-14 max-w-2xl text-white/70">
-                Fitza AI helps you understand what feels polished, balanced, and ready to wear before you step out.
+                Whether it&apos;s a first date, a job interview, or just Tuesday, looking put-together shouldn&apos;t require a fashion degree.
               </p>
 
               <div className="grid gap-6 md:grid-cols-3">
                 {[
-                  ["Dress With Clarity", "See whether your outfit feels coordinated, balanced, and put together."],
-                  ["Save Time Choosing", "Get quick feedback when you are deciding between looks or finishing an outfit."],
-                  ["Shop More Intentionally", "Understand what works with your style before adding new pieces to your wardrobe."],
+                  ["No More 'Does This Look Okay?'", "Get an honest answer in seconds, not a polite lie from someone who doesn't want the conversation."],
+                  ["Stop Wasting Time Getting Dressed", "Know what works before you're already running late. Find the winner faster, every time."],
+                  ["Build a Wardrobe That Makes Sense", "Generate outfit ideas, see what goes together, and stop buying things that don't match anything."],
                 ].map(([title, desc]) => (
                   <div key={title} className="rounded-lg bg-white/10 p-6 backdrop-blur">
                     <h2 className="mb-2 text-lg font-semibold">{title}</h2>
@@ -1070,9 +1312,9 @@ export default function Page() {
             <div className="grid w-full max-w-6xl gap-10 md:grid-cols-[0.9fr_1.1fr] md:items-center">
               <div>
                 <p className="mb-4 text-sm font-semibold uppercase text-sky-300">About Fitza</p>
-                <h1 className="mb-6 text-4xl font-bold md:text-6xl">From Class Project to Your Outfit Assistant</h1>
+                <h1 className="mb-6 text-4xl font-bold md:text-6xl">Built by Students Who Got Tired of Guessing</h1>
                 <p className="max-w-xl text-base leading-7 text-white/75 md:text-lg">
-                  Fitza began as a student-built idea with a practical goal: help people answer one everyday question with more confidence.
+                  We stood in front of mirrors every morning asking the same question. Eventually, we just built something that answers it.
                 </p>
               </div>
 
@@ -1080,9 +1322,9 @@ export default function Page() {
                 <div className="absolute bottom-2 left-3 top-2 w-px bg-white/20" />
 
                 {[
-                  ["Classroom start", "A simple prototype for turning outfit feedback into something fast, visual, and easy to understand."],
-                  ["Real customer problem", "The idea grew around everyday moments: choosing an outfit, checking a look, or deciding what to buy next."],
-                  ["Consumer product vision", "Fitza is becoming a personal styling companion built for real wardrobes, real choices, and real confidence."],
+                  ["It started in class", "A prototype. A camera. A wild idea that an AI could score an outfit better than asking your roommate."],
+                  ["Turns out everyone has this problem", "We shared it, and people got it immediately. Nobody wants to leave the house unsure. So we kept building."],
+                  ["Now it's your personal stylist", "Real-time scoring, AI outfit generation, and smart shopping suggestions. All in one place, all free to try."],
                 ].map(([title, desc]) => (
                   <div key={title} className="relative pb-9 last:pb-0">
                     <div className="absolute -left-10 top-1 h-6 w-6 rounded-full border border-sky-300/70 bg-black shadow-[0_0_22px_rgba(56,189,248,0.35)]" />
@@ -1095,34 +1337,155 @@ export default function Page() {
           </div>
         </div>
 
+        {walkthroughOverlay}
+
+        {showGuestLimitModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
+            <div className="relative w-full max-w-md rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl">
+              <button
+                onClick={() => setShowGuestLimitModal(false)}
+                className="absolute right-4 top-4 text-white/30 hover:text-white/70 transition text-xl leading-none"
+              >
+                ✕
+              </button>
+              <div className="mb-6 text-center">
+                <p className="text-5xl mb-4">🔒</p>
+                <h2 className="text-xl font-bold">You&apos;ve used your {GUEST_SCAN_LIMIT} free scans</h2>
+                <p className="mt-2 text-sm leading-6 text-white/60">
+                  Log in to unlock unlimited outfit scanning, outfit generation, and wardrobe visualisation — all free.
+                </p>
+              </div>
+              <div className="flex flex-col gap-3">
+                <Link
+                  href="/login"
+                  className="block text-center w-full rounded-full bg-sky-400 py-3 font-semibold text-black transition hover:bg-sky-300"
+                >
+                  Log in to continue
+                </Link>
+                <button
+                  onClick={() => setShowGuestLimitModal(false)}
+                  className="w-full cursor-pointer rounded-full border border-white/25 py-3 font-semibold text-white transition hover:bg-white/10"
+                >
+                  Maybe later
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showMeasurementsModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
+            <div className="relative w-full max-w-md rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl">
+              <div className="mb-2 flex items-center gap-3">
+                <span className="text-2xl">📏</span>
+                <h2 className="text-xl font-bold">Quick body measurements</h2>
+              </div>
+              <p className="mb-6 text-sm leading-6 text-white/60">
+                Your height and shoulder width help Fitza size the bounding boxes accurately for your body.
+              </p>
+
+              <div className="mb-4 flex flex-col gap-4">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-white/50">
+                    Height (cm)
+                  </label>
+                  <input
+                    type="number"
+                    min={100}
+                    max={250}
+                    placeholder="e.g. 175"
+                    value={userHeightInput}
+                    onChange={(e) => setUserHeightInput(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-white/25 focus:border-sky-400/50 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-white/50">
+                    Shoulder width (cm)
+                  </label>
+                  <input
+                    type="number"
+                    min={20}
+                    max={70}
+                    placeholder="e.g. 42  (measure across shoulders)"
+                    value={userWidthInput}
+                    onChange={(e) => setUserWidthInput(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-white/25 focus:border-sky-400/50 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  onClick={() => {
+                    setShowMeasurementsModal(false)
+                    setShowConsentModal(true)
+                  }}
+                  className="flex-1 cursor-pointer rounded-full border border-white/20 py-3 text-sm font-semibold text-white/45 transition hover:border-white/40 hover:text-white"
+                >
+                  Skip
+                </button>
+                <button
+                  onClick={() => {
+                    const h = parseFloat(userHeightInput)
+                    const w = parseFloat(userWidthInput)
+                    if (h > 0 && w > 0) {
+                      userMeasurementsRef.current = { heightCm: h, widthCm: w }
+                    }
+                    setShowMeasurementsModal(false)
+                    setShowConsentModal(true)
+                  }}
+                  className="flex-[2] cursor-pointer rounded-full bg-sky-400 py-3 text-sm font-semibold text-black transition hover:bg-sky-300"
+                >
+                  Continue →
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {showConsentModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
             <div className="relative flex w-full max-w-md flex-col rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl">
               <div className="mb-2 flex items-center gap-3">
                 <Camera className="shrink-0 text-sky-300" size={24} />
-                <h2 className="text-xl font-bold">Webcam Access Request</h2>
+                <h2 className="text-xl font-bold">We need your camera</h2>
               </div>
 
               <p className="mb-4 text-sm leading-6 text-white/70">
-                To score your outfit, Fitza will access your camera and capture frames for real-time analysis. This means your image will be briefly processed on our servers.
+                Fitza reads your outfit live through your camera. That&apos;s how it scores in real-time. Your frames are sent to our server for analysis and deleted immediately after.
               </p>
 
               <p className="mb-6 rounded-lg border border-sky-400/20 bg-sky-400/10 px-4 py-3 text-sm leading-6 text-sky-200">
-                <span className="font-semibold">No data is retained.</span> All captured frames are permanently deleted from our servers immediately after scoring is complete. We do not store, share, or use your image for any other purpose.
+                <span className="font-semibold">We don&apos;t save your images.</span> Every frame is deleted the moment scoring is done. We don&apos;t store it, sell it, or look at it.
               </p>
 
               <div className="flex gap-3">
                 <button
-                  onClick={() => { setShowConsentModal(false); setEntered(true) }}
+                  onClick={() => {
+                    const stored = parseInt(localStorage.getItem("fitza-guest-scans") || "0", 10)
+                    if (isGuest && stored >= GUEST_SCAN_LIMIT) {
+                      setShowConsentModal(false)
+                      setShowGuestLimitModal(true)
+                      return
+                    }
+                    if (isGuest) {
+                      const newCount = stored + 1
+                      localStorage.setItem("fitza-guest-scans", String(newCount))
+                      setGuestScans(newCount)
+                    }
+                    setShowConsentModal(false)
+                    setEntered(true)
+                  }}
                   className="flex-1 cursor-pointer rounded-full bg-white py-3 font-semibold text-black transition hover:bg-sky-100"
                 >
-                  Accept
+                  Let&apos;s Go
                 </button>
                 <button
                   onClick={() => setShowConsentModal(false)}
                   className="flex-1 cursor-pointer rounded-full border border-white/25 py-3 font-semibold text-white transition hover:bg-white/10"
                 >
-                  Decline
+                  Not Now
                 </button>
               </div>
             </div>
@@ -1158,11 +1521,76 @@ export default function Page() {
         </div>
       )}
 
-      {detections.some((d) => d.label === "person") && !detections.some((d) => d.label === "bottom") && score.overall === 0 && (
-        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-amber-400/40 bg-black/75 px-5 py-3 text-center backdrop-blur">
-          <p className="text-sm font-semibold text-amber-200">Step back to show your full outfit</p>
+      {/* Huawei-style Pose Guide overlay — visible while person is in frame but scoring hasn't started */}
+      {poseGuide && detections.some((d) => d.label === "person") && score.overall === 0 && !isScoring && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
+          <p className="text-[10px] font-medium uppercase tracking-widest text-white/35">Pose Guide</p>
+
+          {/* Silhouette — color reflects pose quality */}
+          <div
+            className="transition-colors duration-500"
+            style={{
+              color: poseGuide.ready ? "#4ade80" : poseGuide.quality >= 50 ? "#facc15" : "#f87171",
+              opacity: 0.38,
+            }}
+          >
+            <svg
+              viewBox="0 0 80 192"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              className="h-56 w-auto"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {/* Head */}
+              <circle cx="40" cy="14" r="11" stroke="currentColor" strokeWidth="3" />
+              {/* Neck + spine */}
+              <line x1="40" y1="25" x2="40" y2="93" stroke="currentColor" strokeWidth="3.5" />
+              {/* Left shoulder → arm (slightly away) */}
+              <line x1="40" y1="38" x2="14" y2="46" stroke="currentColor" strokeWidth="3" />
+              <line x1="14" y1="46" x2="6"  y2="84" stroke="currentColor" strokeWidth="2.5" />
+              {/* Right shoulder → arm (slightly away) */}
+              <line x1="40" y1="38" x2="66" y2="46" stroke="currentColor" strokeWidth="3" />
+              <line x1="66" y1="46" x2="74" y2="84" stroke="currentColor" strokeWidth="2.5" />
+              {/* Hip bar */}
+              <line x1="26" y1="93" x2="54" y2="93" stroke="currentColor" strokeWidth="3" />
+              {/* Left leg */}
+              <line x1="31" y1="93"  x2="26" y2="142" stroke="currentColor" strokeWidth="2.5" />
+              <line x1="26" y1="142" x2="19" y2="187" stroke="currentColor" strokeWidth="2.5" />
+              {/* Right leg */}
+              <line x1="49" y1="93"  x2="54" y2="142" stroke="currentColor" strokeWidth="2.5" />
+              <line x1="54" y1="142" x2="61" y2="187" stroke="currentColor" strokeWidth="2.5" />
+            </svg>
+          </div>
+
+          {/* Suggestion pills */}
+          <div className="flex flex-col items-center gap-1.5">
+            {poseGuide.suggestions.map((s, i) => (
+              <div key={i} className="rounded-full bg-black/72 px-4 py-1.5 backdrop-blur-sm">
+                <p
+                  className={`text-sm font-medium ${
+                    poseGuide.quality >= 75
+                      ? "text-green-300"
+                      : poseGuide.quality >= 50
+                        ? "text-yellow-300"
+                        : "text-red-300"
+                  }`}
+                >
+                  {s}
+                </p>
+              </div>
+            ))}
+            {poseGuide.ready && (
+              <div className="rounded-full border border-green-400/40 bg-green-500/20 px-4 py-1.5">
+                <p className="text-sm font-semibold text-green-300">Hold still — scanning outfit</p>
+              </div>
+            )}
+          </div>
         </div>
       )}
+
+      {/* ── Step-by-step walkthrough guide ──────────────────────────── */}
+      {walkthroughOverlay}
 
       <section className="absolute left-4 top-4 w-[calc(100%-2rem)] rounded-lg border border-white/15 bg-black/55 p-4 backdrop-blur md:left-6 md:top-6 md:w-80">
         <div className="mb-3 flex items-center justify-between">
@@ -1170,7 +1598,24 @@ export default function Page() {
             <p className="text-xs uppercase text-sky-300">Live styling</p>
             <h2 className="text-lg font-semibold">Live Outfit Check</h2>
           </div>
-          <Sparkles className="text-sky-300" size={24} />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setWalkStep(0)}
+              title="Show guide"
+              className="grid h-7 w-7 cursor-pointer place-items-center rounded-full border border-white/20 text-xs font-bold text-white/45 transition hover:border-white/40 hover:text-white"
+            >
+              ?
+            </button>
+            <button
+              type="button"
+              onClick={() => setEntered(false)}
+              className="rounded-full border border-white/20 px-3 py-1 text-xs font-semibold text-white/55 transition hover:border-white/40 hover:text-white"
+            >
+              ← Back
+            </button>
+            <Sparkles className="text-sky-300" size={24} />
+          </div>
         </div>
 
         <div className="mb-3 grid grid-cols-2 gap-2 rounded-full bg-white/10 p-1">
@@ -1228,7 +1673,7 @@ export default function Page() {
               : score.overall > 0
                 ? "Full outfit detected"
                 : score.verdict === "Top only visible"
-                  ? "Top only — step back"
+                  ? "Top only -step back"
                   : detections.length
                     ? "Person detected"
                     : score.verdict === "One person at a time"
@@ -1385,9 +1830,9 @@ function WeatherBox({ weather }: { weather: WeatherData | null }) {
               {weather.temp !== null ? `${weather.temp}°` : "--"}
             </span>
           </div>
-          <p className="mt-1 truncate text-[11px] capitalize text-white/65">{weather.description || "—"}</p>
+          <p className="mt-1 truncate text-[11px] capitalize text-white/65">{weather.description || "--"}</p>
           <p className="mt-0.5 text-[11px] text-sky-200">
-            🌧 {weather.rainPercent !== null ? `${weather.rainPercent}% rain` : "—"}
+            🌧 {weather.rainPercent !== null ? `${weather.rainPercent}% rain` : "--"}
           </p>
         </>
       )}

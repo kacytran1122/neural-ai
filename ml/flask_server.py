@@ -23,13 +23,14 @@ def health():
 @app.route("/analyze", methods=["POST"])
 def analyze_route():
     data = request.get_json(silent=True) or {}
-    image_path = data.get("imagePath", "")
+    image_path   = data.get("imagePath", "")
+    measurements = data.get("measurements", None)  # optional {heightCm, widthCm}
 
     if not image_path or not Path(image_path).exists():
         return jsonify({"error": "Invalid or missing imagePath"}), 400
 
     try:
-        return jsonify(analyze(image_path))
+        return jsonify(analyze(image_path, measurements=measurements))
     except Exception as exc:
         return jsonify({"error": str(exc)}), 500
 

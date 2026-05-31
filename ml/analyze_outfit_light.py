@@ -505,6 +505,37 @@ def person_detection(box, confidence, color="#38bdf8"):
     }
 
 
+_SIT_CONF  = 0.25
+_SIT_L_HIP, _SIT_R_HIP   = 11, 12
+_SIT_L_KNEE, _SIT_R_KNEE = 13, 14
+
+
+def _is_sitting(kps):
+    """Return True when pose keypoints indicate the person is seated.
+
+    Detection: if both hip and knee are visible and the knee is not
+    significantly lower than the hip (dy < |dx| * 0.7) the hip-to-knee
+    vector is more horizontal than vertical — a reliable sitting signal.
+    """
+    def vis(idx):
+        return float(kps[idx, 2]) > _SIT_CONF
+
+    votes_sit = 0
+    votes_total = 0
+    for hp, kn in [(_SIT_L_HIP, _SIT_L_KNEE), (_SIT_R_HIP, _SIT_R_KNEE)]:
+        if not (vis(hp) and vis(kn)):
+            continue
+        hp_x, hp_y = float(kps[hp, 0]), float(kps[hp, 1])
+        kn_x, kn_y = float(kps[kn, 0]), float(kps[kn, 1])
+        dx = abs(kn_x - hp_x)
+        dy = kn_y - hp_y          # positive → knee below hip (standing)
+        votes_total += 1
+        if dy < dx * 0.7:         # knee not clearly below hip → seated
+            votes_sit += 1
+
+    return votes_total > 0 and votes_sit == votes_total
+
+
 def verdict(overall):
     if overall >= 86:
         return "Very cohesive"
@@ -542,7 +573,7 @@ def recommendation(overall, harmony, compatibility, pose):
     return " ".join(dict.fromkeys(tips))
 
 
-def analyze(image_path):
+def analyze(image_path, measurements=None):
     image = Image.open(image_path).convert("RGB")
     width, height = image.size
     box, confidence, people = estimate_person_box(image)
@@ -610,19 +641,52 @@ def analyze(image_path):
             "recommendation": "",
         }
 
+    # ── Extract keypoints once — shared by sitting check, crop bounds, and viz ──
+    kps = None
+    try:
+        from pose_regions import extract_keypoints
+        kps = extract_keypoints(image, box)
+        print(f"[pose] extract_keypoints returned {'array shape ' + str(kps.shape) if kps is not None else 'None'}", flush=True)
+    except Exception as e:
+        print(f"[pose] extract_keypoints exception: {e}", flush=True)
+
+    # ── Sitting detection — suppress all detections when seated ─────────────
+    if kps is not None and _is_sitting(kps):
+        try:
+            from pose_guide import analyze_pose
+            pose_guide = analyze_pose(kps, box, (width, height))
+            pose_guide["suggestions"] = ["Stand up for outfit scanning"] + pose_guide["suggestions"][:1]
+            pose_guide["ready"] = False
+        except Exception:
+            pose_guide = {"quality": 0, "suggestions": ["Stand up for outfit scanning"], "ready": False}
+
+        return {
+            "personDetected": False,
+            "personCount": 1,
+            "image": {"width": width, "height": height},
+            "detections": [],
+            "score": {"overall": 0, "colorHarmony": 0, "compatibility": 0, "verdict": "Please stand up"},
+            "fitContext": "Stand up so Fitza can see your full outfit",
+            "recommendation": "",
+            "poseGuide": pose_guide,
+        }
+
     if not has_bottom:
         # Top is visible but bottom is out of frame — surface detections for
         # what we can see without generating a misleading outfit score.
-        kps = None
-        try:
-            from pose_regions import extract_keypoints
-            kps = extract_keypoints(image, box)
-        except Exception:
-            pass
-
         clothing_detections, _ = item_regions(person_crop, box, keypoints=kps)
         top_det = [d for d in clothing_detections if d["label"] == "top"]
         viz_detections = [person_detection(box, confidence)] + top_det
+
+        try:
+            from pose_guide import analyze_pose
+            pose_guide = analyze_pose(kps, box, (width, height))
+            # Always flag that more of the body needs to be in frame
+            if "Step back" not in " ".join(pose_guide["suggestions"]):
+                pose_guide["suggestions"] = ["Step back to show your full outfit"] + pose_guide["suggestions"][:1]
+            pose_guide["ready"] = False
+        except Exception:
+            pose_guide = {"quality": 0, "suggestions": ["Step back to show your full outfit"], "ready": False}
 
         return {
             "personDetected": True,
@@ -633,16 +697,8 @@ def analyze(image_path):
             "fitContext": "Top detected — step back to score full outfit",
             "coverage": "top_only",
             "recommendation": "",
+            "poseGuide": pose_guide,
         }
-
-    # Run pose detection once — shared by crop-bound calculation and body-part viz.
-    kps = None
-    try:
-        from pose_regions import extract_keypoints
-        kps = extract_keypoints(image, box)
-        print(f"[pose] extract_keypoints returned {'array shape ' + str(kps.shape) if kps is not None else 'None'}", flush=True)
-    except Exception as e:
-        print(f"[pose] extract_keypoints exception: {e}", flush=True)
 
     clothing_detections, colors = item_regions(person_crop, box, keypoints=kps, background=background)
     harmony = harmony_score(colors)
@@ -658,7 +714,8 @@ def analyze(image_path):
         try:
             from pose_regions import body_part_boxes
             part_dets = body_part_boxes(kps, box, image,
-                                        dominant_color_fn=lambda crop: dominant_color_no_skin(crop, background=background))
+                                        dominant_color_fn=lambda crop: dominant_color_no_skin(crop, background=background),
+                                        measurements=measurements)
             print(f"[pose] body_part_boxes returned {len(part_dets)} dets: {[d['label'] for d in part_dets]}", flush=True)
         except Exception as e:
             print(f"[pose] body_part_boxes exception: {e}", flush=True)
@@ -666,6 +723,12 @@ def analyze(image_path):
         print("[pose] skipping body_part_boxes — kps is None", flush=True)
     viz_detections = ([person_detection(box, confidence)]
                       + (part_dets if part_dets else clothing_detections))
+
+    try:
+        from pose_guide import analyze_pose
+        pose_guide = analyze_pose(kps, box, (width, height))
+    except Exception:
+        pose_guide = {"quality": 100, "suggestions": [], "ready": True}
 
     return {
         "personDetected": True,
@@ -680,6 +743,7 @@ def analyze(image_path):
         },
         "fitContext": "Reclined outfit analysis" if is_reclined else "Live outfit analysis",
         "recommendation": recommendation(overall, harmony_pct, compatibility_pct, "reclined" if is_reclined else "upright"),
+        "poseGuide": pose_guide,
     }
 
 

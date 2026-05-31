@@ -14,6 +14,7 @@ const db = process.env.DATABASE_URL
   : null;
 
 const app = express();
+app.set("trust proxy", 1);
 const PORT = process.env.PORT || 3001;
 const ML_PORT = parseInt(process.env.ML_PORT || "5001", 10);
 const UPLOAD_DIR = path.join(__dirname, "uploads");
@@ -58,7 +59,7 @@ function startFlaskProcess() {
   flask.on("exit", (code) => {
     flaskReady = false;
     if (flaskRetryCount >= FLASK_MAX_RETRIES) {
-      console.error(`Flask failed ${FLASK_MAX_RETRIES} times — giving up. Restart the server to try again.`);
+      console.error(`Flask failed ${FLASK_MAX_RETRIES} times - giving up. Restart the server to try again.`);
       return;
     }
     const delay = Math.min(2000 * Math.pow(2, flaskRetryCount), 30000);
@@ -67,7 +68,7 @@ function startFlaskProcess() {
     setTimeout(() => {
       startFlaskProcess();
       waitForFlask(300000)
-        .then(() => { flaskReady = true; flaskRetryCount = 0; console.log("Flask ML server ready — analysis re-enabled."); })
+        .then(() => { flaskReady = true; flaskRetryCount = 0; console.log("Flask ML server ready - analysis re-enabled."); })
         .catch((err) => { console.error("Flask restart failed:", err.message); });
     }, delay);
   });
@@ -95,9 +96,11 @@ function waitForFlask(maxWaitMs = 120000) {
   });
 }
 
-function callFlaskAnalyzer(imagePath) {
+function callFlaskAnalyzer(imagePath, measurements = null) {
   return new Promise((resolve, reject) => {
-    const body = JSON.stringify({ imagePath });
+    const payload = { imagePath };
+    if (measurements) payload.measurements = measurements;
+    const body = JSON.stringify(payload);
     const options = {
       hostname: "127.0.0.1",
       port: ML_PORT,
@@ -255,7 +258,244 @@ function callGeminiRecommend(payload) {
   });
 }
 
-// GET /api/geoip — server-side IP geolocation fallback (used when browser geolocation is blocked)
+// --- Gemini image generation ---
+
+function callGeminiGenerateOutfit(description) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return Promise.resolve(null);
+
+  const prompt =
+    `Professional fashion product photo of: ${description}. ` +
+    "Clean white or neutral background, full item clearly visible, high detail, studio lighting.";
+
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+  });
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: "generativelanguage.googleapis.com",
+        path: `/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try {
+            const parsed = JSON.parse(data);
+            const parts = parsed?.candidates?.[0]?.content?.parts || [];
+            const imagePart = parts.find((p) => p.inlineData);
+            resolve(imagePart
+              ? { imageData: imagePart.inlineData.data, mimeType: imagePart.inlineData.mimeType || "image/png" }
+              : null);
+          } catch {
+            reject(new Error("Gemini image generation returned invalid JSON"));
+          }
+        });
+      }
+    );
+    req.setTimeout(45000, () => { req.destroy(); reject(new Error("Gemini image generation timed out")); });
+    req.on("error", reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+// --- Shared Gemini HTTP helper ---
+
+function geminiPost(model, body, apiKey, timeoutMs = 30000) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: "generativelanguage.googleapis.com",
+        path: `/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try { resolve(JSON.parse(data)); }
+          catch { reject(new Error("Invalid JSON from Gemini")); }
+        });
+      }
+    );
+    req.setTimeout(timeoutMs, () => { req.destroy(); reject(new Error("Gemini request timed out")); });
+    req.on("error", reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+// POST /api/wardrobe-visualize - upload clothing images, get 3 AI outfit combinations
+app.post("/api/wardrobe-visualize", upload.array("images", 15), async (req, res) => {
+  const files = req.files || [];
+  if (!files.length) {
+    return res.status(400).json({ error: "At least one clothing image is required" });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    files.forEach((f) => fs.unlink(f.path, () => {}));
+    return res.status(503).json({ error: "Gemini AI not configured - GEMINI_API_KEY missing" });
+  }
+
+  const style = (req.body?.style || "").trim() || "casual";
+  const occasion = (req.body?.occasion || "").trim();
+  const weatherHint = (req.body?.weather || "").trim();
+
+  try {
+    // Step 1: Analyze each garment via multimodal Gemini
+    const imageParts = files.map((f) => ({
+      inlineData: {
+        data: fs.readFileSync(f.path).toString("base64"),
+        mimeType: f.mimetype || "image/jpeg",
+      },
+    }));
+
+    const analyzePrompt = {
+      text:
+        `You are a fashion expert. Analyze each clothing item in these ${files.length} image(s) in order.\n` +
+        "For each image describe: type (e.g. top, jeans, dress, shoes, bag, jacket), color, pattern, style (casual/formal/smart-casual), and a short description.\n" +
+        "Return a JSON array with one object per image in order. Format exactly:\n" +
+        '[{"item":1,"type":"...","color":"...","pattern":"...","style":"...","description":"..."}]\n' +
+        "Return only valid JSON, no markdown fences.",
+    };
+
+    const step1Body = JSON.stringify({
+      contents: [{ parts: [...imageParts, analyzePrompt] }],
+      generationConfig: { maxOutputTokens: 1024, temperature: 0.3 },
+    });
+
+    const step1Result = await geminiPost("gemini-2.0-flash", step1Body, apiKey, 30000);
+    const rawText1 = step1Result?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+    let garments = [];
+    try {
+      const m = rawText1.match(/\[[\s\S]*\]/);
+      garments = m ? JSON.parse(m[0]) : [];
+    } catch { garments = []; }
+
+    // Step 2: Plan 3 outfit combinations
+    const garmentList = garments.length
+      ? garments.map((g) => `Item ${g.item}: ${g.type} — ${g.color}${g.pattern ? ` (${g.pattern})` : ""} — ${g.style} — ${g.description}`).join("\n")
+      : files.map((_, i) => `Item ${i + 1}: clothing item`).join("\n");
+
+    const contextLines = [`Preferred style: ${style}`];
+    if (occasion) contextLines.push(`Occasion: ${occasion}`);
+    if (weatherHint) contextLines.push(`Weather: ${weatherHint}`);
+
+    const planPrompt =
+      `You are a professional stylist. Given these clothing items:\n${garmentList}\n\nConstraints:\n${contextLines.join("\n")}\n\n` +
+      "Create exactly 3 distinct, cohesive outfit combinations using items from the list above.\n" +
+      "Return a JSON array of exactly 3 outfits. Format:\n" +
+      '[{"name":"...","items":[1,2],"description":"2-3 sentence description of the look and why it works.","imagePrompt":"Detailed prompt for a full-body fashion illustration of this outfit on a model, describing each piece, colors, and overall aesthetic."}]\n' +
+      "Return only valid JSON.";
+
+    const step2Body = JSON.stringify({
+      contents: [{ parts: [{ text: planPrompt }] }],
+      generationConfig: { maxOutputTokens: 1024, temperature: 0.7 },
+    });
+
+    const step2Result = await geminiPost("gemini-2.0-flash", step2Body, apiKey, 30000);
+    const rawText2 = step2Result?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+    let outfitPlans = [];
+    try {
+      const m = rawText2.match(/\[[\s\S]*\]/);
+      outfitPlans = m ? JSON.parse(m[0]) : [];
+    } catch { outfitPlans = []; }
+
+    // Step 3: Generate an image for each outfit plan (sequential to avoid rate limits)
+    const outfits = [];
+    for (const plan of outfitPlans.slice(0, 3)) {
+      try {
+        const imgPrompt =
+          `Fashion editorial illustration: ${plan.imagePrompt} ` +
+          "Clean white background, full body, high detail, studio lighting, professional fashion photography.";
+
+        const step3Body = JSON.stringify({
+          contents: [{ parts: [{ text: imgPrompt }] }],
+          generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+        });
+
+        const step3Result = await geminiPost("gemini-2.5-flash-image", step3Body, apiKey, 60000);
+        const parts = step3Result?.candidates?.[0]?.content?.parts || [];
+        const imgPart = parts.find((p) => p.inlineData);
+
+        outfits.push({
+          name: plan.name,
+          items: plan.items,
+          description: plan.description,
+          imageData: imgPart?.inlineData?.data || null,
+          mimeType: imgPart?.inlineData?.mimeType || "image/png",
+        });
+      } catch (err) {
+        outfits.push({
+          name: plan.name,
+          items: plan.items,
+          description: plan.description,
+          imageData: null,
+          mimeType: "image/png",
+        });
+      }
+    }
+
+    res.json({ outfits });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  } finally {
+    files.forEach((f) => fs.unlink(f.path, () => {}));
+  }
+});
+
+// POST /api/generate-outfit - describe clothing, get a generated image saved to DB
+app.post("/api/generate-outfit", async (req, res) => {
+  const { description, userId } = req.body || {};
+  if (!description?.trim()) return res.status(400).json({ error: "Description is required" });
+
+  try {
+    const result = await callGeminiGenerateOutfit(description.trim());
+    if (!result) return res.status(503).json({ error: "Image generation not available - GEMINI_API_KEY not configured" });
+
+    let savedId = null;
+    if (db) {
+      try {
+        const dbRes = await db.query(
+          `INSERT INTO generated_outfits (user_id, description, image_data, mime_type) VALUES ($1, $2, $3, $4) RETURNING id`,
+          [userId || null, description.trim(), result.imageData, result.mimeType]
+        );
+        savedId = dbRes.rows[0].id;
+      } catch (dbErr) {
+        console.error("DB persist error (generate-outfit):", dbErr.message);
+      }
+    }
+
+    res.json({ imageData: result.imageData, mimeType: result.mimeType, id: savedId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/generated-outfits?userId= - fetch a user's generation history
+app.get("/api/generated-outfits", async (req, res) => {
+  if (!db) return res.json([]);
+  const { userId } = req.query;
+  try {
+    const rows = await db.query(
+      `SELECT id, description, image_data, mime_type, created_at FROM generated_outfits WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20`,
+      [userId || null]
+    );
+    res.json(rows.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/geoip - server-side IP geolocation fallback (used when browser geolocation is blocked)
 // Calls ipapi.co from the backend's own IP, cached for 1 h to avoid rate limits.
 let geoipCache = null;
 let geoipCacheTime = 0;
@@ -281,7 +521,7 @@ app.get("/api/geoip", async (req, res) => {
   }
 });
 
-// POST /api/recommend — calls Gemini with outfit context; 503 if GEMINI_API_KEY not set
+// POST /api/recommend - calls Gemini with outfit context; 503 if GEMINI_API_KEY not set
 app.post("/api/recommend", async (req, res) => {
   const { overall, colorHarmony, compatibility, verdict, detections, weather, location } = req.body || {};
   if (overall == null) return res.status(400).json({ error: "Missing outfit score data" });
@@ -294,7 +534,7 @@ app.post("/api/recommend", async (req, res) => {
   }
 });
 
-// Nominatim reverse geocoding — returns names in the local OSM language.
+// Nominatim reverse geocoding - returns names in the local OSM language.
 function nominatimReverse(lat, lon, lang) {
   return new Promise((resolve, reject) => {
     const headers = {
@@ -385,6 +625,7 @@ app.get("/api/health", (req, res) => {
 app.post("/api/upload", upload.single("image"), (req, res) => {
   if (!req.file) return res.status(400).json({ error: "No image uploaded" });
   res.json({ message: "Image uploaded successfully", filename: req.file.filename, path: req.file.path });
+  fs.unlink(req.file.path, () => {});
 });
 
 app.post(["/api/analyze", "/api/score"], analyzeRateLimit, upload.single("image"), async (req, res) => {
@@ -396,7 +637,10 @@ app.post(["/api/analyze", "/api/score"], analyzeRateLimit, upload.single("image"
   }
 
   try {
-    const result = await callFlaskAnalyzer(req.file.path);
+    const heightCm = parseFloat(req.body?.userHeightCm) || null;
+    const widthCm  = parseFloat(req.body?.userWidthCm)  || null;
+    const measurements = (heightCm || widthCm) ? { heightCm, widthCm } : null;
+    const result = await callFlaskAnalyzer(req.file.path, measurements);
 
     if (db) {
       (async () => {
@@ -446,12 +690,51 @@ app.listen(PORT, () => {
   console.log(`Fitza AI backend running on http://localhost:${PORT}`);
 });
 
+if (db) {
+  db.query(`
+    CREATE TABLE IF NOT EXISTS outfit_sessions (
+      id SERIAL PRIMARY KEY,
+      user_id TEXT,
+      city TEXT,
+      country TEXT,
+      weather JSONB,
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS outfit_scores (
+      id SERIAL PRIMARY KEY,
+      session_id INTEGER REFERENCES outfit_sessions(id) ON DELETE CASCADE,
+      overall INTEGER,
+      harmony INTEGER,
+      compatibility INTEGER,
+      verdict TEXT,
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS detections (
+      id SERIAL PRIMARY KEY,
+      session_id INTEGER REFERENCES outfit_sessions(id) ON DELETE CASCADE,
+      label TEXT,
+      confidence REAL,
+      clothing_color TEXT,
+      bbox JSONB,
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS generated_outfits (
+      id SERIAL PRIMARY KEY,
+      user_id TEXT,
+      description TEXT NOT NULL,
+      image_data TEXT,
+      mime_type TEXT DEFAULT 'image/png',
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
+  `).catch((err) => console.error("DB setup error:", err.message));
+}
+
 startFlaskProcess();
 waitForFlask(300000)
   .then(() => {
     flaskReady = true;
     flaskRetryCount = 0;
-    console.log("Flask ML server ready — analysis enabled.");
+    console.log("Flask ML server ready - analysis enabled.");
   })
   .catch((err) => {
     console.error("Flask startup failed:", err.message);

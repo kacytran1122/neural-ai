@@ -227,10 +227,11 @@ _KP_CONF_LOW = 0.15
 
 
 def body_part_boxes(kps: np.ndarray, person_box: list, image,
-                    dominant_color_fn=None) -> list:
+                    dominant_color_fn=None, measurements=None) -> list:
     """Return one detection dict per clothing region.
 
-    Produces: torso, left_arm, right_arm, left_leg, right_leg.
+    Produces: torso, left_arm, right_arm, left_leg, right_leg,
+              left_shoulder, right_shoulder.
     Each arm/leg is a single box from the anchor joint to the best visible
     far point, falling back to estimated positions when joints are off-screen.
 
@@ -239,13 +240,23 @@ def body_part_boxes(kps: np.ndarray, person_box: list, image,
         person_box:        [x1, y1, x2, y2] from estimate_person_box.
         image:             PIL Image (full frame) for colour extraction.
         dominant_color_fn: callable(pil_crop) → np.uint8[3]; set None to skip.
+        measurements:      optional dict {heightCm, widthCm} from the user.
     """
     iw, ih = image.size
     px1, py1, px2, py2 = person_box
     pw = px2 - px1
+    ph = py2 - py1
 
     sh_xs   = _axis_values(kps, [_L_SHOULDER, _R_SHOULDER], 0)
-    sh_span = abs(sh_xs[1] - sh_xs[0]) if len(sh_xs) == 2 else pw * 0.30
+    if len(sh_xs) == 2:
+        sh_span = abs(sh_xs[1] - sh_xs[0])
+    elif measurements and measurements.get("heightCm") and measurements.get("widthCm"):
+        # Derive expected shoulder span from user body measurements.
+        # shoulder-width ≈ widthCm, height ≈ heightCm → ratio × person-box height
+        sh_span = (measurements["widthCm"] / measurements["heightCm"]) * ph
+        sh_span = max(sh_span, pw * 0.20)   # floor at 20 % of box width
+    else:
+        sh_span = pw * 0.30
     arm_w   = sh_span * 0.30
     leg_w   = sh_span * 0.38
 
@@ -357,6 +368,31 @@ def body_part_boxes(kps: np.ndarray, person_box: list, image,
                 "color": "#f97316",
             }
             c = _color(bx1, by1, bx2, by2, y_skip=0.20)  # skip top 20% to avoid hair
+            if c:
+                det["clothingColor"] = c
+            detections.append(det)
+
+    # ── Shoulders (square box centred on each shoulder keypoint) ─────────────
+    for sh_idx, label, color in [
+        (_L_SHOULDER, "left_shoulder",  "#818cf8"),
+        (_R_SHOULDER, "right_shoulder", "#818cf8"),
+    ]:
+        if not _visible(kps, sh_idx):
+            continue
+        sx   = float(kps[sh_idx, 0])
+        sy   = float(kps[sh_idx, 1])
+        conf = float(kps[sh_idx, 2])
+        r    = sh_span * 0.22          # half-size ≈ 22 % of shoulder width
+        raw  = _pt_box((sx, sy), r)
+        box  = _clamp_box(raw, iw, ih)
+        if box:
+            bx1, by1, bx2, by2 = box
+            det = {
+                "label": label, "confidence": round(conf, 2),
+                "x": bx1, "y": by1, "w": bx2 - bx1, "h": by2 - by1,
+                "color": color,
+            }
+            c = _color(bx1, by1, bx2, by2)
             if c:
                 det["clothingColor"] = c
             detections.append(det)
