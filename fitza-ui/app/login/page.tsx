@@ -1,7 +1,7 @@
 "use client"
 
 import { signIn } from "next-auth/react"
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 
 type Challenge = { a: number; op: "+" | "-" | "×"; b: number; answer: number }
@@ -33,10 +33,12 @@ export default function LoginPage() {
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
 
-  const [challenge, setChallenge] = useState<Challenge>(makeChallenge)
+  const [challenge, setChallenge] = useState<Challenge | null>(null)
   const [captchaInput, setCaptchaInput] = useState("")
   const [captchaError, setCaptchaError] = useState("")
   const [captchaSolved, setCaptchaSolved] = useState(false)
+
+  useEffect(() => { setChallenge(makeChallenge()) }, [])
 
   const refreshChallenge = useCallback(() => {
     setChallenge(makeChallenge())
@@ -46,19 +48,16 @@ export default function LoginPage() {
   }, [])
 
   function handleCaptchaChange(val: string) {
+    if (!challenge) return
     setCaptchaInput(val)
     setCaptchaError("")
-    if (val.trim() === String(challenge.answer)) {
-      setCaptchaSolved(true)
-    } else {
-      setCaptchaSolved(false)
-    }
+    setCaptchaSolved(val.trim() === String(challenge.answer))
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
 
-    if (!captchaSolved) {
+    if (!challenge || !captchaSolved) {
       if (!captchaInput.trim()) {
         setCaptchaError("Please solve the challenge.")
       } else {
@@ -155,7 +154,7 @@ export default function LoginPage() {
 
               <div className="flex items-center gap-3">
                 <span className="flex-shrink-0 rounded-md bg-white/10 px-3 py-2 font-mono text-sm font-bold text-white tracking-widest">
-                  {challenge.a} {challenge.op} {challenge.b} =
+                  {challenge ? `${challenge.a} ${challenge.op} ${challenge.b} =` : "…"}
                 </span>
                 <input
                   type="number"
