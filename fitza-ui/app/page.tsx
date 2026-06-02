@@ -221,6 +221,7 @@ export default function Page() {
   const httpFailRef = useRef<number>(0)
   const debugColorsRef = useRef(false)
   const recommendationLockedUntilRef = useRef<number>(0)
+  const scoreFrozenRef = useRef(false)
   const weatherRef = useRef<WeatherData | null>(null)
   const locationRef = useRef<LocationData | null>(null)
   const cropRatioRef = useRef(0.75)
@@ -353,6 +354,8 @@ export default function Page() {
     setAnalysisError("")
     setPoseGuide(result.poseGuide ?? null)
 
+    if (scoreFrozenRef.current) return
+
     if (result.score.overall <= 0) {
       if (scoringWindowRef.current) {
         scoringGraceRef.current += 1
@@ -419,8 +422,9 @@ export default function Page() {
       scoringWindowRef.current = null
 
       // Ask Gemini for a personalised recommendation; fall back to the static bank.
-      // Lock the panel for 20 s so the user has time to read.
+      // Score and progress bar are frozen until the recommendation is dismissed or Gemini fails.
       ;(async () => {
+        scoreFrozenRef.current = true
         let rec: string | null = null
         try {
           const resp = await fetch(`${API_BASE}/api/recommend`, {
@@ -438,9 +442,13 @@ export default function Page() {
             rec = data.recommendation ?? null
           }
         } catch {
-          // network error -fall through to static bank
+          // network error — fall through to static bank
         }
-        if (!rec) rec = selectRecommendation(finalScore, seenRecommendations.current)
+        if (!rec) {
+          // Gemini failed — unfreeze immediately and show static fallback
+          scoreFrozenRef.current = false
+          rec = selectRecommendation(finalScore, seenRecommendations.current)
+        }
         if (rec) {
           seenRecommendations.current.add(rec)
           setRecommendation(rec)
@@ -1664,6 +1672,7 @@ export default function Page() {
                   window.speechSynthesis?.speak(new SpeechSynthesisUtterance(recommendation))
                 } else {
                   window.speechSynthesis?.cancel()
+                  scoreFrozenRef.current = false
                 }
                 return !current
               })

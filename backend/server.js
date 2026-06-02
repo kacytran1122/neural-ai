@@ -19,7 +19,7 @@ const PORT = process.env.PORT || 3001;
 const ML_PORT = parseInt(process.env.ML_PORT || "5001", 10);
 const UPLOAD_DIR = path.join(__dirname, "uploads");
 const FLASK_SERVER_PATH = path.join(__dirname, "..", "ml", "flask_server.py");
-const PYTHON_BIN = process.env.PYTHON_BIN || "python";
+const PYTHON_BIN = process.env.PYTHON_BIN || "python3";
 
 let flaskReady = false;
 let ultralyticsAvailable = true;
@@ -247,12 +247,11 @@ function buildGeminiPrompt({ overall, colorHarmony, compatibility, verdict, dete
     "",
     "Write your recommendation in direct, flowing prose — no bullet points, no numbered lists, no headers.",
     "Rules:",
+    "- Your FIRST sentence must be a clear, actionable fix: exactly what to change, swap, or add.",
     "- Do NOT restate the scores or repeat back what you were given. The user already sees the numbers.",
-    `- DO explain, from first principles of ${weakArea === "colour harmony" ? "colour theory (warm vs cool tones, value contrast, analogous vs complementary relationships)" : "fashion styling (silhouette balance, formality matching, texture mixing)"}, exactly WHY this specific combination of pieces is not working.`,
-    "- DO name a concrete fix: an exact colour family or garment type to introduce or swap out, and why that specific choice resolves the tension.",
-    "- If weather or location data is present, connect it naturally to the recommendation (layering, fabric weight, rain-readiness, local dress codes).",
-    "- Close with one sentence describing how the look will read — the feeling or impression it will give — once the change is made.",
-    "Write 4–5 sentences. Sound like a trusted expert talking directly to the person, not a generated report.",
+    `- DO briefly explain, from first principles of ${weakArea === "colour harmony" ? "colour theory (warm vs cool tones, value contrast, analogous vs complementary relationships)" : "fashion styling (silhouette balance, formality matching, texture mixing)"}, WHY this specific combination isn't working.`,
+    "- If weather or location data is present, connect it naturally to the recommendation.",
+    "Write 2–3 sentences total. Sound like a trusted expert talking directly to the person, not a generated report.",
   );
 
   return lines.join("\n");
@@ -289,24 +288,63 @@ async function callGeminiRecommend(payload) {
 
   const body = JSON.stringify({
     contents: [{ parts: [{ text: buildGeminiPrompt(payload) }] }],
-    generationConfig: { maxOutputTokens: 6400, temperature: 0.9 },
+    generationConfig: { maxOutputTokens: 512, temperature: 0.9, thinkingConfig: { thinkingBudget: 0 } },
   });
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const retryDelay = 0;
     if (attempt > 0 && retryDelay > 0) await new Promise((r) => setTimeout(r, retryDelay));
-    const { status, parsed } = await geminiRequest(body, apiKey);
+
+    let status, parsed;
+    try {
+      ({ status, parsed } = await geminiRequest(body, apiKey));
+    } catch (err) {
+      console.error(`[gemini/recommend] network error on attempt ${attempt + 1}: ${err.message}`);
+      throw err;
+    }
+
     if (status === 429) {
-      console.log(`[gemini] 429 rate limit — ${attempt === 0 ? `retrying in ${retryDelay / 1000}s` : "giving up"}`);
+      console.warn(`[gemini/recommend] 429 rate limit on attempt ${attempt + 1} — ${attempt === 0 ? "retrying" : "giving up"}`);
       continue;
     }
+
+    if (status !== 200) {
+      const apiError = parsed?.error?.message || parsed?.error || JSON.stringify(parsed).slice(0, 300);
+      console.error(`[gemini/recommend] HTTP ${status} on attempt ${attempt + 1}: ${apiError}`);
+      return null;
+    }
+
     const candidate = parsed?.candidates?.[0];
     const text = candidate?.content?.parts?.[0]?.text;
     const finishReason = candidate?.finishReason;
-    if (finishReason === "MAX_TOKENS") console.warn("[gemini] response truncated by MAX_TOKENS — consider raising maxOutputTokens");
-    if (!text) console.log(`[gemini] status=${status} finishReason=${finishReason} body=${JSON.stringify(parsed).slice(0, 300)}`);
-    return text?.trim() || null;
+
+    if (finishReason === "MAX_TOKENS") {
+      console.warn("[gemini/recommend] response truncated by MAX_TOKENS — consider raising maxOutputTokens");
+    }
+
+    if (finishReason === "SAFETY") {
+      const ratings = candidate?.safetyRatings?.map((r) => `${r.category}=${r.probability}`).join(", ") || "none";
+      console.warn(`[gemini/recommend] blocked by safety filter — ratings: ${ratings}`);
+      return null;
+    }
+
+    if (!text) {
+      const blockReason = parsed?.promptFeedback?.blockReason;
+      const safetyRatings = parsed?.promptFeedback?.safetyRatings?.map((r) => `${r.category}=${r.probability}`).join(", ");
+      console.error(
+        `[gemini/recommend] empty text on attempt ${attempt + 1} — ` +
+        `status=${status} finishReason=${finishReason}` +
+        (blockReason ? ` blockReason=${blockReason}` : "") +
+        (safetyRatings ? ` safetyRatings=${safetyRatings}` : "") +
+        ` body=${JSON.stringify(parsed).slice(0, 400)}`
+      );
+      return null;
+    }
+
+    return text.trim();
   }
+
+  console.error("[gemini/recommend] all attempts exhausted — returning null to caller");
   return null;
 }
 
@@ -339,8 +377,23 @@ function callGeminiGenerateOutfit(description) {
         res.on("end", () => {
           try {
             const parsed = JSON.parse(data);
-            const parts = parsed?.candidates?.[0]?.content?.parts || [];
+            if (res.statusCode !== 200) {
+              const apiError = parsed?.error?.message || parsed?.error || JSON.stringify(parsed).slice(0, 300);
+              console.error(`[gemini/generate-outfit] HTTP ${res.statusCode}: ${apiError}`);
+              return resolve(null);
+            }
+            const candidate = parsed?.candidates?.[0];
+            const parts = candidate?.content?.parts || [];
             const imagePart = parts.find((p) => p.inlineData);
+            if (!imagePart) {
+              const finishReason = candidate?.finishReason;
+              const blockReason = parsed?.promptFeedback?.blockReason;
+              console.error(
+                `[gemini/generate-outfit] no image in response — finishReason=${finishReason}` +
+                (blockReason ? ` blockReason=${blockReason}` : "") +
+                ` body=${JSON.stringify(parsed).slice(0, 400)}`
+              );
+            }
             resolve(imagePart
               ? { imageData: imagePart.inlineData.data, mimeType: imagePart.inlineData.mimeType || "image/png" }
               : null);
@@ -541,6 +594,7 @@ app.post("/api/wardrobe-visualize", upload.array("images", 15), async (req, res)
           mimeType: imgPart?.inlineData?.mimeType || "image/png",
         });
       } catch (err) {
+        console.error(`[gemini/wardrobe-visualize] image generation failed for outfit "${plan.name}": ${err.message}`);
         outfits.push({
           name: plan.name,
           items: plan.items,
