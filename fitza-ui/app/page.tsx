@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { signOut, useSession } from "next-auth/react"
-import { Camera, HelpCircle, Sparkles, Star } from "lucide-react"
+import { Camera, HelpCircle, Sparkles } from "lucide-react"
 import Link from "next/link"
 
 type Detection = {
@@ -1202,33 +1202,18 @@ export default function Page() {
                 </div>
 
                 {/* Feature cards */}
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <Link
-                    href="/generate"
-                    className="group flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/5 px-5 py-3.5 backdrop-blur-sm transition hover:border-sky-400/40 hover:bg-sky-400/5"
-                  >
-                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-400/15 text-sky-300">
-                      <Sparkles size={18} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white">Generate an Outfit</p>
-                      <p className="text-xs text-white/40">Describe it, Fitza renders it</p>
-                    </div>
-                  </Link>
-
-                  <Link
-                    href="/generate"
-                    className="group flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/5 px-5 py-3.5 backdrop-blur-sm transition hover:border-violet-400/40 hover:bg-violet-400/5"
-                  >
-                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-400/15 text-violet-300">
-                      <Star size={18} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white">Rate My Outfit</p>
-                      <p className="text-xs text-white/40">Upload a photo, get AI feedback</p>
-                    </div>
-                  </Link>
-                </div>
+                <Link
+                  href="/generate"
+                  className="group flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/5 px-5 py-3.5 backdrop-blur-sm transition hover:border-sky-400/40 hover:bg-sky-400/5"
+                >
+                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-400/15 text-sky-300">
+                    <Sparkles size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-white">Matching Outfit</p>
+                    <p className="text-xs text-white/40">Generate or rate — AI styles it</p>
+                  </div>
+                </Link>
 
               </div>
             </div>
