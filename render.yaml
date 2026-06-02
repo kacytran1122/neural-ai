@@ -9,6 +9,10 @@ services:
     envVars:
       - key: PYTHON_BIN
         value: python3
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
 
   - type: web
     name: neural-ai-web

@@ -97,10 +97,15 @@ export default function GeneratePage() {
         )
       )
     } catch (err) {
+      const raw = (err as Error).message
+      const friendly =
+        raw === "Failed to fetch" || raw.includes("NetworkError") || raw.includes("ECONNREFUSED")
+          ? "Could not reach the server. The AI backend may be starting up — please try again in a moment."
+          : raw
       setMessages((prev) =>
         prev.map((m) =>
           m.id === asstMsgId
-            ? { ...m, loading: false, text: "", error: (err as Error).message }
+            ? { ...m, loading: false, text: "", error: friendly }
             : m
         )
       )
