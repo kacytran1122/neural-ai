@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 
 export const maxDuration = 120
 
+const GEMINI_V1BETA = "https://generativelanguage.googleapis.com/v1beta/models"
+
 async function generateImage(
   prompt: string,
   geminiKey?: string,
