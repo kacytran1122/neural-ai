@@ -22,3 +22,5 @@ services:
         value: 22
       - key: NEXT_PUBLIC_API_URL
         value: https://neural-ai-api.onrender.com
+      - key: AUTH_SECRET
+        sync: false
