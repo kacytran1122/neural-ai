@@ -14,8 +14,9 @@ COPY requirements.txt ./
 RUN python3 -m pip install --break-system-packages --no-cache-dir \
     torch torchvision --index-url https://download.pytorch.org/whl/cpu
 RUN python3 -m pip install --break-system-packages --no-cache-dir \
-    numpy pillow ultralytics flask
+    numpy pillow ultralytics flask openai-clip
 RUN python3 -c "from ultralytics import YOLO; YOLO('yolov8s.pt')"
+RUN python3 -c "import clip; clip.load('ViT-B/32', device='cpu')" || echo "CLIP pre-download skipped; will download at runtime"
 
 COPY backend ./backend
 COPY ml ./ml

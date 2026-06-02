@@ -14,6 +14,7 @@ type Detection = {
   h: number
   color: string
   clothingColor?: string
+  clothingType?: string  // CLIP-classified garment name e.g. "polo shirt", "jeans"
   angle?: number   // OBB rotation in radians; when set, x/y is the centre point
 }
 
@@ -622,7 +623,7 @@ export default function Page() {
       const label =
         box.label === "person"
           ? `${scoreOverallRef.current > 0 ? "Scoring outfit" : "Person detected"} ${Math.round(box.confidence * 100)}%`
-          : box.label
+          : box.clothingType ?? box.label
 
       const hasColorSwatch = !!box.clothingColor
       const swatchW = hasColorSwatch ? 18 : 0

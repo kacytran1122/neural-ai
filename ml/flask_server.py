@@ -46,6 +46,15 @@ if __name__ == "__main__":
             print("[OK] Pose model loaded", flush=True)
     except Exception as e:
         print(f"[ERROR] Pose model import failed: {e}", flush=True)
+    try:
+        from clothing_classifier import load_clip_model
+        clip_model, _ = load_clip_model()
+        if clip_model is None:
+            print("[WARN] CLIP model unavailable — clothing type classification disabled", flush=True)
+        else:
+            print("[OK] CLIP clothing classifier loaded", flush=True)
+    except Exception as e:
+        print(f"[WARN] CLIP not available: {e}", flush=True)
     print("Models ready.", flush=True)
     port = int(os.environ.get("ML_PORT", "5001"))
     app.run(host="127.0.0.1", port=port, threaded=True)

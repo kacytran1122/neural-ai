@@ -193,8 +193,14 @@ function httpsGet(url) {
 function buildGeminiPrompt({ overall, colorHarmony, compatibility, verdict, detections, weather, location }) {
   const clothingItems = (detections || [])
     .filter((d) => d.label && d.label !== "person")
-    .map((d) => `${d.label}${d.clothingColor ? ` (${d.clothingColor})` : ""}`)
-    .join(", ") || "clothing items not detected";
+    .map((d) => {
+      const garment = d.clothingType || d.label;
+      const color = d.clothingColor ? describeHex(d.clothingColor) : "colour unknown";
+      return `${garment} (${color})`;
+    });
+
+  const weakArea = colorHarmony <= compatibility ? "colour harmony" : "item compatibility";
+  const weakScore = colorHarmony <= compatibility ? colorHarmony : compatibility;
 
   const lines = [
     "You are a professional fashion stylist giving real-time outfit feedback via an AI app.",
