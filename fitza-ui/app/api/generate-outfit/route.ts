@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { saveGeneratedOutfit } from "@/lib/db"
+import { addWardrobeItem, saveGeneratedOutfit } from "@/lib/db"
 
 const GEMINI_V1BETA = "https://generativelanguage.googleapis.com/v1beta/models"
 const GEMINI_V1 = "https://generativelanguage.googleapis.com/v1/models"
@@ -126,6 +126,12 @@ export async function POST(req: NextRequest) {
       : await callOpenAI(prompt, openaiKey!)
 
     const savedId = await saveGeneratedOutfit(userId, description, result.imageData, result.mimeType)
+
+    // Auto-save to wardrobe so it appears in the Wardrobe page
+    if (userId) {
+      await addWardrobeItem(userId, "outfit", description, "generated", result.imageData, result.mimeType, description)
+    }
+
     return NextResponse.json({ ...result, id: savedId })
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 })
