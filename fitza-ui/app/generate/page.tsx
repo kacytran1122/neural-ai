@@ -70,7 +70,7 @@ export default function GeneratePage() {
     setLoading(true)
 
     try {
-      const resp = await fetch(`${API_BASE}/api/generate-outfit`, {
+      const resp = await fetch(`/api/generate-outfit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ description: trimmed, userId }),
@@ -97,10 +97,15 @@ export default function GeneratePage() {
         )
       )
     } catch (err) {
+      const raw = (err as Error).message
+      const friendly =
+        raw === "Failed to fetch" || raw.includes("NetworkError") || raw.includes("ECONNREFUSED")
+          ? "Could not reach the server. The AI backend may be starting up — please try again in a moment."
+          : raw
       setMessages((prev) =>
         prev.map((m) =>
           m.id === asstMsgId
-            ? { ...m, loading: false, text: "", error: (err as Error).message }
+            ? { ...m, loading: false, text: "", error: friendly }
             : m
         )
       )

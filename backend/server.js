@@ -190,8 +190,34 @@ function httpsGet(url) {
 
 // --- Gemini AI recommendation ---
 
+function describeHex(hex) {
+  if (!hex || hex.length < 7) return "unknown colour";
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16), g = ((n >> 8) & 0xff), b = (n & 0xff);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const brightness = (max + min) / 510;
+  const sat = max === min ? 0 : (max - min) / (brightness > 0.5 ? 510 - max - min : max + min);
+  if (sat < 0.12) {
+    if (brightness < 0.18) return "black";
+    if (brightness > 0.82) return "white";
+    return brightness < 0.45 ? "dark grey" : "light grey";
+  }
+  const d = max - min;
+  let h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h *= 60;
+  const dark = brightness < 0.35, light = brightness > 0.65;
+  if (h < 20)  return dark ? "dark red / maroon" : light ? "blush / dusty rose" : "red";
+  if (h < 45)  return dark ? "rust / burnt orange" : light ? "peach" : "orange";
+  if (h < 70)  return dark ? "olive / khaki" : light ? "cream / straw" : "yellow";
+  if (h < 155) return dark ? "dark green / forest" : light ? "mint / sage" : "green";
+  if (h < 200) return dark ? "dark teal" : light ? "sky blue" : "teal / cyan";
+  if (h < 255) return dark ? "navy / dark blue" : light ? "powder blue" : "blue";
+  if (h < 310) return dark ? "dark purple / plum" : light ? "lavender" : "purple / violet";
+  return dark ? "dark wine / burgundy" : light ? "pink" : "magenta / hot pink";
+}
+
 function buildGeminiPrompt({ overall, colorHarmony, compatibility, verdict, detections, weather, location }) {
-  const clothingItems = (detections || [])
+  const items = (detections || [])
     .filter((d) => d.label && d.label !== "person")
     .map((d) => {
       const garment = d.clothingType || d.label;
@@ -203,19 +229,17 @@ function buildGeminiPrompt({ overall, colorHarmony, compatibility, verdict, dete
   const weakScore = colorHarmony <= compatibility ? colorHarmony : compatibility;
 
   const lines = [
-    "You are a professional fashion stylist giving real-time outfit feedback via an AI app.",
+    "You are an opinionated expert fashion stylist with 15 years of experience in editorial, personal styling, and street fashion.",
+    "You give honest, specific, deeply reasoned advice grounded in colour theory, silhouette, and occasion context.",
     "",
-    "Outfit analysis data:",
-    `- Overall score: ${overall}/100`,
-    `- Color harmony: ${colorHarmony}/100`,
-    `- Compatibility: ${compatibility}/100`,
-    `- Verdict: ${verdict}`,
-    `- Detected clothing: ${clothingItems}`,
+    "The user has just scanned their outfit. Here is what was detected:",
+    ...items.map((i) => `- ${i}`),
+    `- The weakest scoring area is ${weakArea} (${weakScore}/100) — this is the problem to solve.`,
   ];
 
   if (weather && weather.temp != null) {
     lines.push(
-      `- Current weather: ${weather.temp}°C, ${weather.description}` +
+      `- Current conditions: ${weather.temp}°C, ${weather.description}` +
       (weather.rainPercent != null ? `, ${weather.rainPercent}% chance of rain` : "")
     );
   }
@@ -225,9 +249,14 @@ function buildGeminiPrompt({ overall, colorHarmony, compatibility, verdict, dete
 
   lines.push(
     "",
-    "Give ONE concise, specific, actionable styling tip in 2–3 sentences.",
-    "Focus on the weakest scoring area. Reference the actual detected items when possible.",
-    "If weather context is available, factor it in. Never use bullet points or generic advice.",
+    "Write your recommendation in direct, flowing prose — no bullet points, no numbered lists, no headers.",
+    "Rules:",
+    "- Do NOT restate the scores or repeat back what you were given. The user already sees the numbers.",
+    `- DO explain, from first principles of ${weakArea === "colour harmony" ? "colour theory (warm vs cool tones, value contrast, analogous vs complementary relationships)" : "fashion styling (silhouette balance, formality matching, texture mixing)"}, exactly WHY this specific combination of pieces is not working.`,
+    "- DO name a concrete fix: an exact colour family or garment type to introduce or swap out, and why that specific choice resolves the tension.",
+    "- If weather or location data is present, connect it naturally to the recommendation (layering, fabric weight, rain-readiness, local dress codes).",
+    "- Close with one sentence describing how the look will read — the feeling or impression it will give — once the change is made.",
+    "Write 4–5 sentences. Sound like a trusted expert talking directly to the person, not a generated report.",
   );
 
   return lines.join("\n");
@@ -238,7 +267,7 @@ function geminiRequest(body, apiKey) {
     const req = https.request(
       {
         hostname: "generativelanguage.googleapis.com",
-        path: `/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+        path: `/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
         method: "POST",
         headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
       },
@@ -264,19 +293,22 @@ async function callGeminiRecommend(payload) {
 
   const body = JSON.stringify({
     contents: [{ parts: [{ text: buildGeminiPrompt(payload) }] }],
-    generationConfig: { maxOutputTokens: 160, temperature: 0.75 },
+    generationConfig: { maxOutputTokens: 6400, temperature: 0.9 },
   });
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const retryDelay = 30000;
-    if (attempt > 0) await new Promise((r) => setTimeout(r, retryDelay));
+    const retryDelay = 0;
+    if (attempt > 0 && retryDelay > 0) await new Promise((r) => setTimeout(r, retryDelay));
     const { status, parsed } = await geminiRequest(body, apiKey);
     if (status === 429) {
       console.log(`[gemini] 429 rate limit — ${attempt === 0 ? `retrying in ${retryDelay / 1000}s` : "giving up"}`);
       continue;
     }
-    const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) console.log(`[gemini] status=${status} body=${JSON.stringify(parsed).slice(0, 300)}`);
+    const candidate = parsed?.candidates?.[0];
+    const text = candidate?.content?.parts?.[0]?.text;
+    const finishReason = candidate?.finishReason;
+    if (finishReason === "MAX_TOKENS") console.warn("[gemini] response truncated by MAX_TOKENS — consider raising maxOutputTokens");
+    if (!text) console.log(`[gemini] status=${status} finishReason=${finishReason} body=${JSON.stringify(parsed).slice(0, 300)}`);
     return text?.trim() || null;
   }
   return null;
@@ -301,7 +333,7 @@ function callGeminiGenerateOutfit(description) {
     const req = https.request(
       {
         hostname: "generativelanguage.googleapis.com",
-        path: `/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${apiKey}`,
+        path: `/v1beta/models/gemini-2.5-flash-preview-image-generation:generateContent?key=${apiKey}`,
         method: "POST",
         headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
       },
@@ -323,6 +355,61 @@ function callGeminiGenerateOutfit(description) {
       }
     );
     req.setTimeout(45000, () => { req.destroy(); reject(new Error("Gemini image generation timed out")); });
+    req.on("error", reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+// --- OpenAI DALL-E image generation ---
+
+function callOpenAIGenerateOutfit(description) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return Promise.resolve(null);
+
+  const prompt =
+    `Professional fashion product photo of: ${description}. ` +
+    "Clean white or neutral background, full item clearly visible, high detail, studio lighting.";
+
+  const body = JSON.stringify({
+    model: "dall-e-3",
+    prompt,
+    n: 1,
+    size: "1024x1024",
+    response_format: "b64_json",
+  });
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: "api.openai.com",
+        path: "/v1/images/generations",
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Length": Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try {
+            const parsed = JSON.parse(data);
+            if (res.statusCode !== 200) {
+              const msg = parsed?.error?.message || `OpenAI returned ${res.statusCode}`;
+              return reject(new Error(msg));
+            }
+            const b64 = parsed?.data?.[0]?.b64_json;
+            resolve(b64 ? { imageData: b64, mimeType: "image/png" } : null);
+          } catch {
+            reject(new Error("OpenAI image generation returned invalid JSON"));
+          }
+        });
+      }
+    );
+    req.setTimeout(60000, () => { req.destroy(); reject(new Error("OpenAI image generation timed out")); });
     req.on("error", reject);
     req.write(body);
     req.end();
@@ -396,7 +483,7 @@ app.post("/api/wardrobe-visualize", upload.array("images", 15), async (req, res)
       generationConfig: { maxOutputTokens: 1024, temperature: 0.3 },
     });
 
-    const step1Result = await geminiPost("gemini-2.0-flash", step1Body, apiKey, 30000);
+    const step1Result = await geminiPost("gemini-2.5-flash", step1Body, apiKey, 30000);
     const rawText1 = step1Result?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
     let garments = [];
     try {
@@ -425,7 +512,7 @@ app.post("/api/wardrobe-visualize", upload.array("images", 15), async (req, res)
       generationConfig: { maxOutputTokens: 1024, temperature: 0.7 },
     });
 
-    const step2Result = await geminiPost("gemini-2.0-flash", step2Body, apiKey, 30000);
+    const step2Result = await geminiPost("gemini-2.5-flash", step2Body, apiKey, 30000);
     const rawText2 = step2Result?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
     let outfitPlans = [];
     try {
@@ -446,7 +533,7 @@ app.post("/api/wardrobe-visualize", upload.array("images", 15), async (req, res)
           generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
         });
 
-        const step3Result = await geminiPost("gemini-2.0-flash-preview-image-generation", step3Body, apiKey, 60000);
+        const step3Result = await geminiPost("gemini-2.5-flash-preview-image-generation", step3Body, apiKey, 60000);
         const parts = step3Result?.candidates?.[0]?.content?.parts || [];
         const imgPart = parts.find((p) => p.inlineData);
 
@@ -482,8 +569,10 @@ app.post("/api/generate-outfit", async (req, res) => {
   if (!description?.trim()) return res.status(400).json({ error: "Description is required" });
 
   try {
-    const result = await callGeminiGenerateOutfit(description.trim());
-    if (!result) return res.status(503).json({ error: "Image generation not available - GEMINI_API_KEY not configured" });
+    // Try OpenAI DALL-E first, fall back to Gemini
+    let result = await callOpenAIGenerateOutfit(description.trim());
+    if (!result) result = await callGeminiGenerateOutfit(description.trim());
+    if (!result) return res.status(503).json({ error: "Image generation not available - set OPENAI_API_KEY or GEMINI_API_KEY" });
 
     let savedId = null;
     if (db) {

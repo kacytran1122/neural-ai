@@ -869,7 +869,7 @@
         </div>
 
         <p class="fitza-note">
-          Tailored for formal events · Budget: ${budgetLabel} · Click the item name to search on ${ADAPTER.name}. Add to Cart adds this product to your cart.
+          Tailored for formal events · Budget: ${budgetLabel} · "Add to Cart" opens a search for the suggested item on ${ADAPTER.name} in a new tab so you can add it to your cart.
         </p>
       </div>`;
 
@@ -891,9 +891,8 @@
     });
 
     document.getElementById("fitza-accept-btn").addEventListener("click", () => {
-      // Add the current page product to the site's cart
-      const cartBtn = ADAPTER.getButtonAnchor();
-      if (cartBtn) cartBtn.click();
+      // Open the suggested item search in a new tab so the user can add it to their cart
+      window.open(url, "_blank", "noopener,noreferrer");
       acceptedSuggestions.push({ label: item.label, url });
       currentSuggestionIndex++;
       if (currentSuggestionIndex >= items.length) {
