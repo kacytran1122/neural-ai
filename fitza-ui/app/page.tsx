@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { signOut, useSession } from "next-auth/react"
-import { Camera, HelpCircle, Sparkles, Upload } from "lucide-react"
+import { Camera, HelpCircle, Sparkles, Star } from "lucide-react"
 import Link from "next/link"
 
 type Detection = {
@@ -1218,15 +1218,15 @@ export default function Page() {
                   </Link>
 
                   <Link
-                    href="/wardrobe"
+                    href="/generate"
                     className="group flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/5 px-5 py-3.5 backdrop-blur-sm transition hover:border-violet-400/40 hover:bg-violet-400/5"
                   >
                     <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-400/15 text-violet-300">
-                      <Upload size={18} />
+                      <Star size={18} />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white">Visualize My Wardrobe</p>
-                      <p className="text-xs text-white/40">Upload clothes, get AI looks</p>
+                      <p className="text-sm font-semibold text-white">Rate My Outfit</p>
+                      <p className="text-xs text-white/40">Upload a photo, get AI feedback</p>
                     </div>
                   </Link>
                 </div>
@@ -1405,7 +1405,7 @@ export default function Page() {
                 <p className="text-5xl mb-4">🔒</p>
                 <h2 className="text-xl font-bold">You&apos;ve used your {GUEST_SCAN_LIMIT} free scans</h2>
                 <p className="mt-2 text-sm leading-6 text-white/60">
-                  Log in to unlock unlimited outfit scanning, outfit generation, and wardrobe visualisation — all free.
+                  Log in to unlock unlimited outfit scanning, outfit generation, and AI style rating — all free.
                 </p>
               </div>
               <div className="flex flex-col gap-3">

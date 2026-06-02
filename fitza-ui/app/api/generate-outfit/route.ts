@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
-import { addWardrobeItem, saveGeneratedOutfit } from "@/lib/db"
+import { saveGeneratedOutfit } from "@/lib/db"
 
 const GEMINI_V1BETA = "https://generativelanguage.googleapis.com/v1beta/models"
 const GEMINI_V1 = "https://generativelanguage.googleapis.com/v1/models"
 
-// Gemini 2.0 Flash — supports image output via responseModalities
 async function callGeminiFlash(
   prompt: string,
   apiKey: string,
@@ -33,7 +32,6 @@ async function callGeminiFlash(
   return { imageData: img.inlineData!.data, mimeType: img.inlineData!.mimeType ?? "image/png" }
 }
 
-// Imagen 3 — dedicated image model, uses /v1 (not /v1beta) and /predict
 async function callImagen3(
   prompt: string,
   apiKey: string,
@@ -99,6 +97,11 @@ async function callOpenAI(
   return { imageData: b64, mimeType: "image/png" }
 }
 
+function genImage(prompt: string, geminiKey?: string, openaiKey?: string) {
+  if (geminiKey) return callGemini(prompt, geminiKey)
+  return callOpenAI(prompt, openaiKey!)
+}
+
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
   const description: string = (body?.description ?? "").trim()
@@ -116,23 +119,72 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const prompt =
+  const mainPrompt =
     `Professional fashion product photo of: ${description}. ` +
     "Clean white or neutral background, full item clearly visible, high detail, studio lighting."
 
-  try {
-    const result = geminiKey
-      ? await callGemini(prompt, geminiKey)
-      : await callOpenAI(prompt, openaiKey!)
+  // Step 1: ask AI for a complementary item name + image prompt
+  let matchName = ""
+  let matchImagePrompt = ""
 
+  try {
+    if (geminiKey) {
+      const res = await fetch(
+        `${GEMINI_V1BETA}/gemini-2.5-flash:generateContent?key=${geminiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [{ text: `Fashion stylist: the user wants "${description}". Name ONE complementary clothing item that pairs perfectly with it and write a fashion product photo prompt for it. Reply with JSON only:\n{"name":"<item name, 3-6 words>","prompt":"<fashion product photo prompt, white background, studio lighting>"}` }],
+            }],
+            generationConfig: { maxOutputTokens: 120, temperature: 0.6 },
+          }),
+          signal: AbortSignal.timeout(12000),
+        },
+      )
+      const data = await res.json()
+      const text: string = (data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim()
+      const m = text.match(/\{[\s\S]*?\}/)
+      if (m) { const p = JSON.parse(m[0]); matchName = p.name ?? ""; matchImagePrompt = p.prompt ?? "" }
+    } else if (openaiKey) {
+      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [{ role: "user", content: `Fashion: "${description}" — name ONE complementary item, give image gen prompt. JSON: {"name":"...","prompt":"..."}` }],
+          max_tokens: 120,
+        }),
+        signal: AbortSignal.timeout(12000),
+      })
+      const data = await res.json()
+      const text: string = (data?.choices?.[0]?.message?.content ?? "").trim()
+      const m = text.match(/\{[\s\S]*?\}/)
+      if (m) { const p = JSON.parse(m[0]); matchName = p.name ?? ""; matchImagePrompt = p.prompt ?? "" }
+    }
+  } catch { /* skip complement planning, still generate main item */ }
+
+  // Step 2: generate both images in parallel
+  try {
+    const [mainRes, matchRes] = await Promise.allSettled([
+      genImage(mainPrompt, geminiKey, openaiKey),
+      matchImagePrompt ? genImage(matchImagePrompt, geminiKey, openaiKey) : Promise.reject(new Error("no match")),
+    ])
+
+    if (mainRes.status === "rejected") throw mainRes.reason as Error
+
+    const result = mainRes.value
     const savedId = await saveGeneratedOutfit(userId, description, result.imageData, result.mimeType)
 
-    // Auto-save to wardrobe so it appears in the Wardrobe page
-    if (userId) {
-      await addWardrobeItem(userId, "outfit", description, "generated", result.imageData, result.mimeType, description)
-    }
-
-    return NextResponse.json({ ...result, id: savedId })
+    return NextResponse.json({
+      mainItem: result,
+      matchItem:
+        matchRes.status === "fulfilled" && matchName
+          ? { description: matchName, ...matchRes.value }
+          : null,
+      id: savedId,
+    })
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 })
   }
