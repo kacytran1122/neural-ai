@@ -70,7 +70,7 @@ export default function GeneratePage() {
     setLoading(true)
 
     try {
-      const resp = await fetch(`${API_BASE}/api/generate-outfit`, {
+      const resp = await fetch(`/api/generate-outfit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ description: trimmed, userId }),

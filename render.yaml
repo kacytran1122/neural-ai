@@ -28,3 +28,7 @@ services:
         value: https://neural-ai-api.onrender.com
       - key: AUTH_SECRET
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
