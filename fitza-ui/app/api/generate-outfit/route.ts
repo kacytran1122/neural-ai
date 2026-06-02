@@ -60,23 +60,18 @@ async function callGemini(
   apiKey: string,
 ): Promise<{ imageData: string; mimeType: string }> {
   const errors: string[] = []
-
   try {
     return await callGeminiFlash(prompt, apiKey)
   } catch (e) {
     errors.push((e as Error).message)
     const msg = (e as Error).message.toLowerCase()
-    if (msg.includes("api key") || msg.includes("401") || msg.includes("403") || msg.includes("permission")) {
-      throw e
-    }
+    if (msg.includes("api key") || msg.includes("401") || msg.includes("403") || msg.includes("permission")) throw e
   }
-
   try {
     return await callImagen3(prompt, apiKey)
   } catch (e) {
     errors.push((e as Error).message)
   }
-
   throw new Error(errors.join(" | "))
 }
 
@@ -102,6 +97,25 @@ function genImage(prompt: string, geminiKey?: string, openaiKey?: string) {
   return callOpenAI(prompt, openaiKey!)
 }
 
+type Plan = {
+  matchName: string
+  matchPrompt: string
+  combinedPrompt: string
+  matchParagraph: string
+}
+
+const PLAN_PROMPT = (description: string) =>
+  `You are a fashion stylist. The user wants: "${description}".
+
+Pick ONE complementary clothing item that pairs perfectly with it, then write a combined-look prompt.
+Reply with JSON only — no markdown, no extra text:
+{
+  "matchName": "<complementary item name, 3-6 words>",
+  "matchPrompt": "<fashion product photo of the match item, white background, studio lighting, full item visible>",
+  "combinedPrompt": "<fashion editorial photo of a model wearing BOTH the ${description} AND the match item together as a complete outfit, natural pose, soft neutral background, full body visible, high quality>",
+  "matchParagraph": "<2-3 sentences explaining why these two pieces work well together — color, proportion, style, or occasion>"
+}`
+
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
   const description: string = (body?.description ?? "").trim()
@@ -123,9 +137,8 @@ export async function POST(req: NextRequest) {
     `Professional fashion product photo of: ${description}. ` +
     "Clean white or neutral background, full item clearly visible, high detail, studio lighting."
 
-  // Step 1: ask AI for a complementary item name + image prompt
-  let matchName = ""
-  let matchImagePrompt = ""
+  // Step 1: plan — get match item + combined look prompt + paragraph in one text call
+  let plan: Plan | null = null
 
   try {
     if (geminiKey) {
@@ -135,41 +148,40 @@ export async function POST(req: NextRequest) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            contents: [{
-              parts: [{ text: `Fashion stylist: the user wants "${description}". Name ONE complementary clothing item that pairs perfectly with it and write a fashion product photo prompt for it. Reply with JSON only:\n{"name":"<item name, 3-6 words>","prompt":"<fashion product photo prompt, white background, studio lighting>"}` }],
-            }],
-            generationConfig: { maxOutputTokens: 120, temperature: 0.6 },
+            contents: [{ parts: [{ text: PLAN_PROMPT(description) }] }],
+            generationConfig: { maxOutputTokens: 300, temperature: 0.6 },
           }),
-          signal: AbortSignal.timeout(12000),
+          signal: AbortSignal.timeout(15000),
         },
       )
       const data = await res.json()
       const text: string = (data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim()
-      const m = text.match(/\{[\s\S]*?\}/)
-      if (m) { const p = JSON.parse(m[0]); matchName = p.name ?? ""; matchImagePrompt = p.prompt ?? "" }
+      const m = text.match(/\{[\s\S]*\}/)
+      if (m) plan = JSON.parse(m[0]) as Plan
     } else if (openaiKey) {
       const res = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
         body: JSON.stringify({
           model: "gpt-4o-mini",
-          messages: [{ role: "user", content: `Fashion: "${description}" — name ONE complementary item, give image gen prompt. JSON: {"name":"...","prompt":"..."}` }],
-          max_tokens: 120,
+          messages: [{ role: "user", content: PLAN_PROMPT(description) }],
+          max_tokens: 300,
         }),
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(15000),
       })
       const data = await res.json()
       const text: string = (data?.choices?.[0]?.message?.content ?? "").trim()
-      const m = text.match(/\{[\s\S]*?\}/)
-      if (m) { const p = JSON.parse(m[0]); matchName = p.name ?? ""; matchImagePrompt = p.prompt ?? "" }
+      const m = text.match(/\{[\s\S]*\}/)
+      if (m) plan = JSON.parse(m[0]) as Plan
     }
-  } catch { /* skip complement planning, still generate main item */ }
+  } catch { /* generate main item only */ }
 
-  // Step 2: generate both images in parallel
+  // Step 2: generate all three images in parallel
   try {
-    const [mainRes, matchRes] = await Promise.allSettled([
+    const [mainRes, matchRes, combinedRes] = await Promise.allSettled([
       genImage(mainPrompt, geminiKey, openaiKey),
-      matchImagePrompt ? genImage(matchImagePrompt, geminiKey, openaiKey) : Promise.reject(new Error("no match")),
+      plan?.matchPrompt ? genImage(plan.matchPrompt, geminiKey, openaiKey) : Promise.reject(new Error("no plan")),
+      plan?.combinedPrompt ? genImage(plan.combinedPrompt, geminiKey, openaiKey) : Promise.reject(new Error("no plan")),
     ])
 
     if (mainRes.status === "rejected") throw mainRes.reason as Error
@@ -180,9 +192,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       mainItem: result,
       matchItem:
-        matchRes.status === "fulfilled" && matchName
-          ? { description: matchName, ...matchRes.value }
+        matchRes.status === "fulfilled" && plan?.matchName
+          ? { description: plan.matchName, ...matchRes.value }
           : null,
+      combinedItem: combinedRes.status === "fulfilled" ? combinedRes.value : null,
+      matchParagraph: plan?.matchParagraph ?? null,
       id: savedId,
     })
   } catch (err) {

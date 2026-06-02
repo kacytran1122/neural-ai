@@ -8,6 +8,8 @@ import Link from "next/link"
 type GenerateResult = {
   mainItem: { imageData: string; mimeType: string }
   matchItem: { description: string; imageData: string; mimeType: string } | null
+  combinedItem: { imageData: string; mimeType: string } | null
+  matchParagraph: string | null
   id?: number | null
 }
 
@@ -147,6 +149,8 @@ export default function GeneratePage() {
                     generateResult: {
                       mainItem: data.mainItem,
                       matchItem: data.matchItem ?? null,
+                      combinedItem: data.combinedItem ?? null,
+                      matchParagraph: data.matchParagraph ?? null,
                       id: data.id,
                     },
                   }
@@ -286,28 +290,51 @@ export default function GeneratePage() {
                   </div>
                 ) : msg.generateResult ? (
                   <div className="space-y-4 rounded-2xl rounded-tl-sm border border-white/10 bg-white/5 px-4 py-4">
-                    <div>
-                      <p className="mb-2 text-[11px] uppercase tracking-wide text-white/35">Generated</p>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={`data:${msg.generateResult.mainItem.mimeType};base64,${msg.generateResult.mainItem.imageData}`}
-                        alt="Generated outfit"
-                        className="w-full max-w-sm rounded-xl"
-                      />
-                    </div>
-                    {msg.generateResult.matchItem && (
-                      <div>
-                        <p className="mb-1 text-[11px] uppercase tracking-wide text-white/35">Pairs well with</p>
-                        <p className="mb-2 text-sm font-medium text-white/75">
-                          {msg.generateResult.matchItem.description}
-                        </p>
+                    {/* Row 1: item + match side by side */}
+                    <div className="flex gap-3">
+                      <div className="flex-1 min-w-0">
+                        <p className="mb-1.5 text-[10px] uppercase tracking-wide text-white/35">Your item</p>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={`data:${msg.generateResult.matchItem.mimeType};base64,${msg.generateResult.matchItem.imageData}`}
-                          alt={msg.generateResult.matchItem.description}
-                          className="w-full max-w-xs rounded-xl"
+                          src={`data:${msg.generateResult.mainItem.mimeType};base64,${msg.generateResult.mainItem.imageData}`}
+                          alt="Generated item"
+                          className="w-full rounded-xl object-cover aspect-square"
                         />
                       </div>
+                      {msg.generateResult.matchItem && (
+                        <div className="flex-1 min-w-0">
+                          <p className="mb-1.5 text-[10px] uppercase tracking-wide text-white/35">Pairs with</p>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={`data:${msg.generateResult.matchItem.mimeType};base64,${msg.generateResult.matchItem.imageData}`}
+                            alt={msg.generateResult.matchItem.description}
+                            className="w-full rounded-xl object-cover aspect-square"
+                          />
+                          <p className="mt-1 text-[11px] text-white/50 truncate">
+                            {msg.generateResult.matchItem.description}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Row 2: combined look */}
+                    {msg.generateResult.combinedItem && (
+                      <div>
+                        <p className="mb-1.5 text-[10px] uppercase tracking-wide text-white/35">The look together</p>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`data:${msg.generateResult.combinedItem.mimeType};base64,${msg.generateResult.combinedItem.imageData}`}
+                          alt="Combined outfit look"
+                          className="w-full rounded-xl"
+                        />
+                      </div>
+                    )}
+
+                    {/* Match paragraph */}
+                    {msg.generateResult.matchParagraph && (
+                      <p className="text-sm leading-6 text-white/65 border-t border-white/10 pt-3">
+                        {msg.generateResult.matchParagraph}
+                      </p>
                     )}
                   </div>
                 ) : msg.rateResult ? (
