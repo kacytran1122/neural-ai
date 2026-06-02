@@ -2,6 +2,8 @@ import { neon } from "@neondatabase/serverless"
 
 const sql = process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null
 
+// ── Generated outfits ────────────────────────────────────────────────────────
+
 export async function ensureOutfitsTable() {
   if (!sql) return
   await sql`
@@ -54,3 +56,4 @@ export async function getGeneratedOutfits(userId: string): Promise<
     return []
   }
 }
+
