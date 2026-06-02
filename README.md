@@ -80,8 +80,9 @@ The main feature. Your webcam feed is analyzed every 750 ms. Fitza detects your 
 - Scoring begins the moment both a top and a bottom are detected in the same frame
 - Scores accumulate across all frames within the 20-second window
 - Final score = average of all samples; final verdict = most frequent verdict across frames
-- A **4-frame grace period** prevents the window from resetting if detection briefly drops (e.g., you shift your weight)
-- After 8 consecutive failed frames the window resets and you can start again
+- Two independent resilience counters run during an active window:
+  - **Zero-score grace (10 frames)** — if the ML returns a score of 0 (e.g., you briefly step out of frame), the window stays alive for up to 10 consecutive zero-score frames before resetting
+  - **HTTP failure counter (8 requests)** — network or server errors only kill the window after 8 consecutive failures (~6 s); a single slow request does not end your scan
 
 #### Pose guide
 
@@ -107,6 +108,8 @@ A semi-transparent body silhouette overlays the camera when a person is detected
 | Reading your outfit… | 20-second scoring window in progress |
 | Connection slow — retrying… | Analyzer temporarily busy; auto-recovers |
 | Analyzer is warming up | Cold-start on Render; wait ~30 s and try again |
+| Weather unavailable — key may still be activating | `OPENWEATHER_API_KEY` is set but the call failed (new keys can take up to 2 hours to activate) |
+| ⚠ ultralytics not installed — running in fallback mode | `ultralytics` is missing from the Python environment; detection quality is reduced |
 
 #### AI styling recommendations
 
@@ -311,11 +314,18 @@ YOLOv8 runs on the incoming JPEG frame and locates all `person` bounding boxes. 
 ### 2. Pose estimation
 
 Keypoints (shoulders, hips, knees, ankles, wrists) define five crop regions:
-- **Torso** — between shoulders and hips
-- **Left arm / Right arm** — shoulder to wrist
-- **Left leg / Right leg** — hip to ankle
 
-Oriented bounding boxes (OBB) are used for limb regions so they follow the actual angle of the limb rather than an axis-aligned rectangle. This prevents capturing background pixels in the crop.
+| Region | Anchor | Far end |
+|---|---|---|
+| **Torso** | Shoulder keypoints | Hip keypoints (estimated if not confident) |
+| **Left arm** | Left shoulder | Left wrist → left elbow |
+| **Right arm** | Right shoulder | Right wrist → right elbow |
+| **Left leg** | Left hip | Left ankle → left knee |
+| **Right leg** | Right hip | Right ankle → right knee |
+
+Arm and leg regions use **oriented bounding boxes (OBB)** that rotate with the limb angle rather than axis-aligned rectangles. The torso uses asymmetric padding (tight at the top to avoid the face, small hem pad at the bottom) and is never wider than the shoulder span.
+
+When hip keypoints have low confidence (common when only the waistband is in frame), the hip Y position is estimated as `shoulder_y + 40% of person bounding box height` so keypoint-derived boxes are still used instead of the less-accurate fixed fallback bounds.
 
 ### 3. Coverage check
 
@@ -323,7 +333,12 @@ Both a torso/top region and a leg/bottom region must be visible before the scori
 
 ### 4. Color extraction
 
-Each clothing region is cropped from the original image. Background and skin-tone pixels are excluded using a hue/saturation filter. The dominant clothing color is sampled as a HEX value using k-means clustering on the remaining pixels.
+Each clothing region is cropped from the original image. Three layers of filtering are applied before color sampling:
+1. **Skin-tone exclusion** — pixels matching common skin-tone hue/saturation ranges are removed
+2. **Background exclusion** — the background color is estimated from the top 8% of the frame; any pixel within color distance 40 of that background color is removed
+3. **Hair-region skip** — the top 20% of the torso region is excluded to prevent hair from influencing the torso color
+
+The dominant clothing color is sampled as a HEX value using k-means clustering on the remaining pixels.
 
 ### 5. Color harmony (0–100)
 
@@ -356,7 +371,12 @@ Verdicts:
 
 ### 8. Grace period and window reset
 
-During an active scoring window, up to 4 consecutive frames with a zero score are tolerated (grace period). After 8 consecutive HTTP failures during a window, the window is abandoned and the user is prompted to reposition.
+Two independent counters protect an active scoring window:
+
+- **Zero-score grace counter** — incremented only when the ML returns `overall = 0` during an active window (e.g., occlusion, brief movement). After 10 consecutive zero-score frames the window resets.
+- **HTTP failure counter** — incremented on network or server errors. Does not reset the window until 8 consecutive failures (~6 s). Displays "Connection slow — retrying…" for the first 7 failures; "Analyzer is warming up" persists from the 8th failure onward until a successful request resets it.
+
+Outside an active window, 4 consecutive HTTP failures trigger a UI reset (clears score, detections, and progress bar) and displays the warm-up message.
 
 ---
 
@@ -372,7 +392,8 @@ Returns backend + ML server status.
 ```json
 { "status": "ok", "authRequired": false, "message": "Fitza AI backend is running", "ultralytics": true }
 ```
-Returns HTTP 503 with `status: "warming_up"` while Flask is still loading.
+- `ultralytics: false` means `ultralytics` is not installed in the Python environment — the ML server runs in fallback mode with degraded detection quality and the frontend shows a persistent warning banner.
+- Returns HTTP 503 with `status: "warming_up"` while Flask is still loading.
 
 ---
 
@@ -547,7 +568,7 @@ npm start
 
 Node starts on **http://localhost:3001** and automatically spawns the Flask ML server on **http://localhost:5001**. Watch the console for `Flask ML server ready` before using the scanner.
 
-Flask startup can take 30–90 seconds on the first run while PyTorch loads the model weights.
+Flask preloads both the YOLOv8 detection model and the pose model (`yolov8n-pose.pt`) before accepting connections. Startup typically takes 30–90 seconds on the first run; on a fresh install, model weights are downloaded during this window. The backend waits up to 5 minutes for Flask to become ready.
 
 ### 3. Start the frontend
 
@@ -576,7 +597,7 @@ Open **http://localhost:3000** in your browser.
 | `OPENWEATHER_API_KEY` | — | For weather widget | OpenWeatherMap free key |
 | `DATABASE_URL` | — | No | PostgreSQL connection string — DB features disabled if absent |
 
-> A new OpenWeatherMap key can take up to 2 hours to activate. The weather widget will show "Locating…" in the meantime.
+> A new OpenWeatherMap key can take up to 2 hours to activate. While it is activating the weather endpoint returns `{ configured: true, available: false }` and the weather widget shows "Weather unavailable — key may still be activating" instead of staying stuck on "Locating…".
 
 ### `fitza-ui/.env.local`
 
@@ -616,7 +637,8 @@ On the **`neural-ai-web`** service:
 
 Render's free/starter plans spin down idle services. On first request:
 - The Node backend starts in ~5 s
-- Flask takes an additional 30–90 s to load YOLOv8 and the GNN weights
+- Flask preloads both the YOLOv8 detection model and the pose model — this takes an additional 30–90 s (longer if model weights must be downloaded)
+- The Node backend waits up to 5 minutes for Flask to become ready; if Flask crashes it retries with exponential back-off (up to 10 retries, capped at 30 s delay)
 - The frontend polls `/api/health` every 2.5 s (90-second deadline) and shows "Connecting to AI…" while waiting
 
 ---
