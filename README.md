@@ -214,6 +214,49 @@ Browser geolocation API → GET /api/weather?lat=&lon= → OpenWeatherMap API
 Fallback: GET /api/geoip → ipapi.co (server-side, cached 1 hour)
 ```
 
+### Matching Outfit architecture
+
+```mermaid
+flowchart TD
+    Browser["Browser\n(/generate page)"]
+
+    Browser -->|"text description"| GenRoute
+    Browser -->|"≤ 5 clothing photos"| RateRoute
+
+    subgraph NextAPI["Next.js API routes  (fitza-ui/app/api/)"]
+        GenRoute["POST /api/generate-outfit"]
+        RateRoute["POST /api/rate-outfit"]
+    end
+
+    subgraph GenFlow["Generate mode"]
+        direction TB
+        Plan["① Plan  —  Gemini 2.5 Flash (text)\npick one complementary item\n→ matchName · matchPrompt\n   combinedPrompt · matchParagraph"]
+        GenImg["② Generate 3 images in parallel\nmain item  ·  match item  ·  combined look"]
+        Plan --> GenImg
+    end
+
+    subgraph RateFlow["Rate mode"]
+        direction TB
+        Analyze["① Analyze  —  Gemini 2.5 Flash (vision)\nor GPT-4o (fallback)\n→ rating /10 · verdict\n   feedback · suggestions[ ]"]
+        SugImg["② Generate 2 suggestion images in parallel"]
+        Analyze --> SugImg
+    end
+
+    subgraph ImgChain["Image generation  (each image, in order)"]
+        direction LR
+        C1["Gemini 2.0\nFlash Exp"] -->|"fails"| C2["Imagen 3"] -->|"fails"| C3["OpenAI\ngpt-image-1"]
+    end
+
+    DB[("PostgreSQL\n(optional)")]
+
+    GenRoute --> Plan
+    GenImg --> ImgChain
+    GenRoute -.->|"save main item"| DB
+
+    RateRoute --> Analyze
+    SugImg --> ImgChain
+```
+
 ### Database schema (PostgreSQL)
 
 ```sql
