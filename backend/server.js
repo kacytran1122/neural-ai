@@ -357,6 +357,61 @@ function callGeminiGenerateOutfit(description) {
   });
 }
 
+// --- OpenAI DALL-E image generation ---
+
+function callOpenAIGenerateOutfit(description) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return Promise.resolve(null);
+
+  const prompt =
+    `Professional fashion product photo of: ${description}. ` +
+    "Clean white or neutral background, full item clearly visible, high detail, studio lighting.";
+
+  const body = JSON.stringify({
+    model: "dall-e-3",
+    prompt,
+    n: 1,
+    size: "1024x1024",
+    response_format: "b64_json",
+  });
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: "api.openai.com",
+        path: "/v1/images/generations",
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Length": Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try {
+            const parsed = JSON.parse(data);
+            if (res.statusCode !== 200) {
+              const msg = parsed?.error?.message || `OpenAI returned ${res.statusCode}`;
+              return reject(new Error(msg));
+            }
+            const b64 = parsed?.data?.[0]?.b64_json;
+            resolve(b64 ? { imageData: b64, mimeType: "image/png" } : null);
+          } catch {
+            reject(new Error("OpenAI image generation returned invalid JSON"));
+          }
+        });
+      }
+    );
+    req.setTimeout(60000, () => { req.destroy(); reject(new Error("OpenAI image generation timed out")); });
+    req.on("error", reject);
+    req.write(body);
+    req.end();
+  });
+}
+
 // --- Shared Gemini HTTP helper ---
 
 function geminiPost(model, body, apiKey, timeoutMs = 30000) {
@@ -510,8 +565,10 @@ app.post("/api/generate-outfit", async (req, res) => {
   if (!description?.trim()) return res.status(400).json({ error: "Description is required" });
 
   try {
-    const result = await callGeminiGenerateOutfit(description.trim());
-    if (!result) return res.status(503).json({ error: "Image generation not available - GEMINI_API_KEY not configured" });
+    // Try OpenAI DALL-E first, fall back to Gemini
+    let result = await callOpenAIGenerateOutfit(description.trim());
+    if (!result) result = await callGeminiGenerateOutfit(description.trim());
+    if (!result) return res.status(503).json({ error: "Image generation not available - set OPENAI_API_KEY or GEMINI_API_KEY" });
 
     let savedId = null;
     if (db) {
