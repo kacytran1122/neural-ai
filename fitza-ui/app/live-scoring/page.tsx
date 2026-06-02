@@ -745,17 +745,17 @@ export default function LiveScoringPage() {
   useEffect(() => {
     if (!entered) return
     const fetchWeatherAndLocation = (lat: number, lon: number) => {
-      fetch(`${API_BASE}/api/weather?lat=${lat}&lon=${lon}`, { cache: "no-store" })
+      fetch(`/api/weather?lat=${lat}&lon=${lon}`, { cache: "no-store" })
         .then((r) => { if (!r.ok) throw new Error(); return r.json() })
         .then((data: WeatherData) => { weatherRef.current = data; setWeather(data) })
         .catch(() => {})
-      fetch(`${API_BASE}/api/location?lat=${lat}&lon=${lon}`, { cache: "no-store" })
+      fetch(`/api/location?lat=${lat}&lon=${lon}`, { cache: "no-store" })
         .then((r) => { if (!r.ok) throw new Error(); return r.json() })
         .then((data: LocationData) => { locationRef.current = data; setLocation(data) })
         .catch(() => {})
     }
     const tryGeoip = () => {
-      fetch(`${API_BASE}/api/geoip`, { cache: "no-store" })
+      fetch(`/api/geoip`, { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => { if (data?.lat && data?.lon) fetchWeatherAndLocation(data.lat, data.lon) })
         .catch(() => {})
