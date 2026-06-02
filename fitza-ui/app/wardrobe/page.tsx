@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useRef, useState } from "react"
-import { useSession } from "next-auth/react"
+import { signOut, useSession } from "next-auth/react"
 import { ArrowLeft, Check, Download, ImageIcon, Sparkles, Upload, X } from "lucide-react"
 import Link from "next/link"
 
@@ -189,6 +189,13 @@ export default function WardrobePage() {
         )}
 
         <span className="hidden text-xs text-white/25 md:block">Powered by Gemini AI</span>
+
+        <button
+          onClick={() => signOut({ callbackUrl: "/" })}
+          className="rounded-full border border-white/20 px-4 py-1.5 text-xs font-semibold text-white/60 transition hover:border-white/40 hover:text-white"
+        >
+          Sign out
+        </button>
       </header>
 
       {/* ── Two-column body ───────────────────────────────────────────── */}

@@ -1,8 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useSession } from "next-auth/react"
-import { ArrowRight, Camera, HelpCircle, Sparkles, Upload } from "lucide-react"
+import { signOut, useSession } from "next-auth/react"
+import { Camera, HelpCircle, Sparkles, Upload } from "lucide-react"
 import Link from "next/link"
 
 type Detection = {
@@ -1003,7 +1003,7 @@ export default function Page() {
             }}
             className="flex-[2] cursor-pointer rounded-full bg-sky-400 py-2.5 text-sm font-semibold text-black transition hover:bg-sky-300"
           >
-            {walkStep < 3 ? "Next →" : "Let's go!"}
+            {walkStep < 3 ? "Next" : "Let's go!"}
           </button>
         </div>
       </div>
@@ -1154,7 +1154,12 @@ export default function Page() {
                 Log in
               </Link>
             ) : session ? (
-              <span className="text-xs text-sky-300/70 font-medium">Signed in</span>
+              <button
+                onClick={() => signOut({ callbackUrl: "/" })}
+                className="rounded-full border border-white/25 px-4 py-1.5 text-xs font-semibold text-white/70 transition hover:border-white/50 hover:text-white"
+              >
+                Sign out
+              </button>
             ) : null}
           </div>
         </div>
@@ -1210,7 +1215,6 @@ export default function Page() {
                       <p className="text-sm font-semibold text-white">Generate an Outfit</p>
                       <p className="text-xs text-white/40">Describe it, Fitza renders it</p>
                     </div>
-                    <ArrowRight size={14} className="ml-1 shrink-0 text-white/20 transition group-hover:translate-x-0.5 group-hover:text-sky-300" />
                   </Link>
 
                   <Link
@@ -1224,7 +1228,6 @@ export default function Page() {
                       <p className="text-sm font-semibold text-white">Visualize My Wardrobe</p>
                       <p className="text-xs text-white/40">Upload clothes, get AI looks</p>
                     </div>
-                    <ArrowRight size={14} className="ml-1 shrink-0 text-white/20 transition group-hover:translate-x-0.5 group-hover:text-violet-300" />
                   </Link>
                 </div>
 
@@ -1232,7 +1235,7 @@ export default function Page() {
                   onClick={() => setShowExtGuide(true)}
                   className="cursor-pointer text-sm text-white/45 transition hover:text-white/80"
                 >
-                  🛍 Shop smarter with Fitza →
+                  🛍 Shop smarter with Fitza
                 </button>
               </div>
 
