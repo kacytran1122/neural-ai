@@ -88,8 +88,8 @@ async function callOpenAI(
   const res = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model: "dall-e-3", prompt, n: 1, size: "1024x1024", response_format: "b64_json" }),
-    signal: AbortSignal.timeout(60000),
+    body: JSON.stringify({ model: "gpt-image-1", prompt, n: 1, size: "1024x1024" }),
+    signal: AbortSignal.timeout(120000),
   })
   const data = await res.json()
   if (!res.ok) throw new Error(data?.error?.message ?? `OpenAI returned ${res.status}`)
