@@ -272,11 +272,7 @@ export default function LiveScoringPage() {
       return
     }
 
-    if (localStorage.getItem("fitza-walk-done")) {
-      setShowConsentModal(true)
-    } else {
-      setWalkStep(0)
-    }
+    setShowConsentModal(true)
   }, [sessionStatus, isGuest])
 
   useEffect(() => {
@@ -828,7 +824,7 @@ export default function LiveScoringPage() {
             onClick={() => {
               localStorage.setItem("fitza-walk-done", "1")
               setWalkStep(null)
-              if (!entered) setShowConsentModal(true)
+              if (!entered) setEntered(true)
             }}
             className="flex-1 cursor-pointer rounded-full border border-white/20 py-2.5 text-sm font-semibold text-white/45 transition hover:border-white/40 hover:text-white"
           >
@@ -841,7 +837,7 @@ export default function LiveScoringPage() {
               } else {
                 localStorage.setItem("fitza-walk-done", "1")
                 setWalkStep(null)
-                if (!entered) setShowConsentModal(true)
+                if (!entered) setEntered(true)
               }
             }}
             className="flex-[2] cursor-pointer rounded-full bg-sky-400 py-2.5 text-sm font-semibold text-black transition hover:bg-sky-300"
@@ -1102,7 +1098,11 @@ export default function LiveScoringPage() {
                     setGuestScans(newCount)
                   }
                   setShowConsentModal(false)
-                  setEntered(true)
+                  if (!localStorage.getItem("fitza-walk-done")) {
+                    setWalkStep(0)
+                  } else {
+                    setEntered(true)
+                  }
                 }}
                 className="flex-1 cursor-pointer rounded-full bg-white py-3 font-semibold text-black transition hover:bg-sky-100"
               >
