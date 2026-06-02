@@ -1079,7 +1079,7 @@ export default function LiveScoringPage() {
           <div className="relative flex w-full max-w-md flex-col rounded-2xl border border-white/15 bg-[#0a0a0a] p-8 text-white shadow-2xl">
             <div className="mb-2 flex items-center gap-3">
               <Camera className="shrink-0 text-sky-300" size={24} />
-              <h2 className="text-xl font-bold">We need your camera</h2>
+              <h2 className="text-xl font-bold">Webcam Access Request</h2>
             </div>
             <p className="mb-4 text-sm leading-6 text-white/70">
               Fitza reads your outfit live through your camera. That&apos;s how it scores in real-time. Your frames are sent to our server for analysis and deleted immediately after.
