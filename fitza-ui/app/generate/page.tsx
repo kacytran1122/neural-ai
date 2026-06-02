@@ -255,7 +255,7 @@ export default function GeneratePage() {
         </div>
         <span className="ml-auto hidden text-xs text-white/30 md:block">Powered by Gemini AI</span>
         <button
-          onClick={() => signOut({ callbackUrl: "/" })}
+          onClick={() => signOut({ redirectTo: window.location.origin })}
           className="rounded-full border border-white/20 px-4 py-1.5 text-xs font-semibold text-white/60 transition hover:border-white/40 hover:text-white"
         >
           Sign out
