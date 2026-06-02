@@ -263,7 +263,6 @@ export default function Page() {
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("home")
   // const [showExtensionModal, setShowExtensionModal] = useState(false)
   // const [extensionModalTab, setExtensionModalTab] = useState<"extension" | "bookmarklet">("extension")
-  const [showExtGuide, setShowExtGuide] = useState(false)
   const [showConsentModal, setShowConsentModal] = useState(false)
   const [poseGuide, setPoseGuide] = useState<PoseGuide | null>(null)
   const [walkStep, setWalkStep] = useState<number | null>(null)
@@ -1231,77 +1230,7 @@ export default function Page() {
                   </Link>
                 </div>
 
-                <button
-                  onClick={() => setShowExtGuide(true)}
-                  className="cursor-pointer text-sm text-white/45 transition hover:text-white/80"
-                >
-                  🛍 Shop smarter with Fitza
-                </button>
               </div>
-
-              {showExtGuide && (
-                <div
-                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
-                  onClick={() => setShowExtGuide(false)}
-                >
-                  <div
-                    className="relative w-full max-w-md rounded-3xl border border-white/15 bg-[#0d0d0d] p-8 shadow-2xl"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      onClick={() => setShowExtGuide(false)}
-                      className="absolute right-4 top-4 text-white/30 hover:text-white/70 transition text-xl leading-none"
-                    >
-                      ✕
-                    </button>
-
-                    <div className="mb-5 flex items-center gap-3">
-                      <span className="text-3xl">🛍</span>
-                      <div>
-                        <p className="font-bold text-white text-lg">Shopping with Fitza</p>
-                        <p className="text-xs text-white/40">Chrome Extension</p>
-                      </div>
-                    </div>
-
-                    <p className="mb-6 text-sm text-white/60 leading-relaxed">
-                      Fitza overlays colour-match suggestions directly on product pages so you can build a complete outfit while you shop.
-                    </p>
-
-                    <div className="mb-6 flex gap-2 flex-wrap">
-                      {["Amazon", "SHEIN", "Temu", "Walmart"].map((site) => (
-                        <span key={site} className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/50">
-                          {site}
-                        </span>
-                      ))}
-                    </div>
-
-                    <ol className="mb-7 space-y-3">
-                      {[
-                        "Install the extension from the Chrome Web Store.",
-                        "Go to any product page on a supported shopping site.",
-                        'Click the "Fitza: Build Your Formal Look" button near Add to Cart.',
-                        "Choose your style and let Fitza suggest colour-matched pieces.",
-                      ].map((step, i) => (
-                        <li key={i} className="flex gap-3 text-sm text-white/70">
-                          <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-sky-400/20 text-xs font-bold text-sky-400">
-                            {i + 1}
-                          </span>
-                          {step}
-                        </li>
-                      ))}
-                    </ol>
-
-                    <a
-                      href="https://chromewebstore.google.com/detail/fitza-outfit-match/dkdkfhgdkgkcfhapbfonfleliapleboc"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-center gap-2 rounded-full bg-sky-400 px-5 py-3 text-sm font-semibold text-black transition hover:bg-sky-300"
-                    >
-                      Add to Chrome, It&rsquo;s Free
-                    </a>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
 
