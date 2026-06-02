@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { saveGeneratedOutfit } from "@/lib/db"
 
 const GEMINI_V1BETA = "https://generativelanguage.googleapis.com/v1beta/models"
 const GEMINI_V1 = "https://generativelanguage.googleapis.com/v1/models"
@@ -101,6 +102,7 @@ async function callOpenAI(
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
   const description: string = (body?.description ?? "").trim()
+  const userId: string | null = body?.userId ?? null
   if (!description) {
     return NextResponse.json({ error: "Description is required" }, { status: 400 })
   }
@@ -119,12 +121,12 @@ export async function POST(req: NextRequest) {
     "Clean white or neutral background, full item clearly visible, high detail, studio lighting."
 
   try {
-    if (geminiKey) {
-      const result = await callGemini(prompt, geminiKey)
-      return NextResponse.json({ ...result, id: null })
-    }
-    const result = await callOpenAI(prompt, openaiKey!)
-    return NextResponse.json({ ...result, id: null })
+    const result = geminiKey
+      ? await callGemini(prompt, geminiKey)
+      : await callOpenAI(prompt, openaiKey!)
+
+    const savedId = await saveGeneratedOutfit(userId, description, result.imageData, result.mimeType)
+    return NextResponse.json({ ...result, id: savedId })
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 })
   }
