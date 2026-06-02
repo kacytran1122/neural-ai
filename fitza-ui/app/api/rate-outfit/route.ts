@@ -65,27 +65,45 @@ async function generateImage(
 }
 
 type Analysis = {
+  notClothing: boolean
   rating: number
   verdict: string
   feedback: string
   suggestions: { name: string; prompt: string }[]
 }
 
-const ANALYSIS_PROMPT = (question: string) =>
-  `You are a professional fashion stylist. Analyze this clothing item or outfit photo.
+function buildPrompt(question: string, imageCount: number): string {
+  const clothingCheck = `IMPORTANT: First check whether ALL ${imageCount} image(s) show clothing items or fashion accessories. If ANY image does not show clothing, respond ONLY with:
+{"notClothing":true,"rating":0,"verdict":"","feedback":"","suggestions":[]}`
+
+  if (imageCount > 1) {
+    return `${clothingCheck}
+
+If ALL images show clothing, rate how well these ${imageCount} items match together as an outfit combination.
 User question: "${question}"
 
-Respond with valid JSON only — no markdown, no code fences, no extra text:
-{"rating":8,"verdict":"Great choice","feedback":"Write 2-3 sentences of specific, honest fashion feedback here.","suggestions":[{"name":"Item name (3-5 words)","prompt":"Professional fashion product photo of [item description], clean white background, full item visible, studio lighting, high detail"},{"name":"Item name (3-5 words)","prompt":"Professional fashion product photo of [item description], clean white background, full item visible, studio lighting, high detail"}]}`
+Respond with valid JSON only — no markdown, no code fences:
+{"notClothing":false,"rating":8,"verdict":"Great match","feedback":"2-3 sentences on color harmony, style compatibility, and occasion fit.","suggestions":[{"name":"Item name (3-5 words)","prompt":"Professional fashion product photo of [item], white background, studio lighting, full item visible"},{"name":"Item name (3-5 words)","prompt":"Professional fashion product photo of [item], white background, studio lighting, full item visible"}]}`
+  }
+
+  return `${clothingCheck}
+
+If the image shows clothing, analyze and rate it.
+User question: "${question}"
+
+Respond with valid JSON only — no markdown, no code fences:
+{"notClothing":false,"rating":8,"verdict":"Great choice","feedback":"2-3 sentences of specific fashion feedback.","suggestions":[{"name":"Item name (3-5 words)","prompt":"Professional fashion product photo of [item], white background, studio lighting, full item visible"},{"name":"Item name (3-5 words)","prompt":"Professional fashion product photo of [item], white background, studio lighting, full item visible"}]}`
+}
 
 export async function POST(req: NextRequest) {
   const formData = await req.formData().catch(() => null)
   if (!formData) return NextResponse.json({ error: "Invalid request" }, { status: 400 })
 
-  const file = formData.get("image") as File | null
-  const question = ((formData.get("question") as string | null) ?? "Rate this outfit").trim()
+  const files = (formData.getAll("image") as File[]).filter((f) => f instanceof File && f.size > 0)
+  const question = ((formData.get("question") as string | null) ?? "").trim() ||
+    (files.length > 1 ? "Do these items match well together?" : "Rate this outfit")
 
-  if (!file) return NextResponse.json({ error: "Image required" }, { status: 400 })
+  if (!files.length) return NextResponse.json({ error: "At least one image is required" }, { status: 400 })
 
   const geminiKey = process.env.GEMINI_API_KEY
   const openaiKey = process.env.OPENAI_API_KEY
@@ -93,25 +111,30 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "AI not configured — set GEMINI_API_KEY or OPENAI_API_KEY" }, { status: 503 })
   }
 
-  const buffer = await file.arrayBuffer()
-  const base64 = Buffer.from(buffer).toString("base64")
-  const mimeType = file.type || "image/jpeg"
+  // Read all files as base64
+  const imageBuffers = await Promise.all(
+    files.slice(0, 5).map(async (f) => ({
+      data: Buffer.from(await f.arrayBuffer()).toString("base64"),
+      mimeType: f.type || "image/jpeg",
+    })),
+  )
 
-  // Step 1: vision analysis
+  const analysisPrompt = buildPrompt(question, imageBuffers.length)
   let analysis: Analysis | null = null
 
+  // Step 1: vision analysis
   if (geminiKey) {
     try {
+      const imageParts = imageBuffers.map((img) => ({
+        inlineData: { data: img.data, mimeType: img.mimeType },
+      }))
       const res = await fetch(
         `${GEMINI_V1BETA}/gemini-2.5-flash:generateContent?key=${geminiKey}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            contents: [{ parts: [
-              { inlineData: { data: base64, mimeType } },
-              { text: ANALYSIS_PROMPT(question) },
-            ]}],
+            contents: [{ parts: [...imageParts, { text: analysisPrompt }] }],
             generationConfig: { maxOutputTokens: 600, temperature: 0.5 },
           }),
           signal: AbortSignal.timeout(30000),
@@ -126,15 +149,16 @@ export async function POST(req: NextRequest) {
 
   if (!analysis && openaiKey) {
     try {
+      const imageContent = imageBuffers.map((img) => ({
+        type: "image_url" as const,
+        image_url: { url: `data:${img.mimeType};base64,${img.data}` },
+      }))
       const res = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
         body: JSON.stringify({
           model: "gpt-4o",
-          messages: [{ role: "user", content: [
-            { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64}` } },
-            { type: "text", text: ANALYSIS_PROMPT(question) },
-          ]}],
+          messages: [{ role: "user", content: [...imageContent, { type: "text", text: analysisPrompt }] }],
           max_tokens: 600,
         }),
         signal: AbortSignal.timeout(30000),
@@ -150,6 +174,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Could not analyze the image — try again" }, { status: 500 })
   }
 
+  // Non-clothing detected — return immediately, no image generation
+  if (analysis.notClothing) {
+    return NextResponse.json({ notClothing: true })
+  }
+
   // Step 2: generate suggestion images in parallel
   const suggestionResults = await Promise.all(
     (analysis.suggestions ?? []).slice(0, 2).map((s) =>
@@ -160,6 +189,7 @@ export async function POST(req: NextRequest) {
   )
 
   return NextResponse.json({
+    notClothing: false,
     rating: Math.min(10, Math.max(1, Math.round(analysis.rating))),
     verdict: analysis.verdict,
     feedback: analysis.feedback,

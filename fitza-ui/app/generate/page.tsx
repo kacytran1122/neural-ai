@@ -5,6 +5,12 @@ import { signOut, useSession } from "next-auth/react"
 import { ArrowLeft, Paperclip, Send, Sparkles, Star, X } from "lucide-react"
 import Link from "next/link"
 
+type AttachedImage = {
+  file: File
+  preview: string
+  mimeType: string
+}
+
 type GenerateResult = {
   mainItem: { imageData: string; mimeType: string }
   matchItem: { description: string; imageData: string; mimeType: string } | null
@@ -14,6 +20,7 @@ type GenerateResult = {
 }
 
 type RateResult = {
+  notClothing?: boolean
   rating: number
   verdict: string
   feedback: string
@@ -24,7 +31,7 @@ type Message = {
   id: string
   role: "user" | "assistant"
   text: string
-  uploadedImage?: { data: string; mimeType: string }
+  uploadedImages?: { data: string; mimeType: string }[]
   loading?: boolean
   error?: string
   generateResult?: GenerateResult
@@ -46,16 +53,12 @@ export default function GeneratePage() {
     {
       id: "welcome",
       role: "assistant",
-      text: "Describe a clothing item to generate it along with a matching piece — or attach a photo to get a style score and outfit suggestions.",
+      text: "Describe a clothing item to generate it with a matching piece — or upload one or more photos to check if they go together.",
     },
   ])
   const [input, setInput] = useState("")
   const [loading, setLoading] = useState(false)
-  const [attachedImage, setAttachedImage] = useState<{
-    file: File
-    preview: string
-    mimeType: string
-  } | null>(null)
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([])
 
   const bottomRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -70,27 +73,37 @@ export default function GeneratePage() {
   }, [session])
 
   const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file || !file.type.startsWith("image/")) return
-    const reader = new FileReader()
-    reader.onload = (ev) => {
-      const dataUrl = ev.target?.result as string
-      setAttachedImage({ file, preview: dataUrl, mimeType: file.type || "image/jpeg" })
-    }
-    reader.readAsDataURL(file)
+    const files = Array.from(e.target.files ?? []).filter((f) => f.type.startsWith("image/"))
+    if (!files.length) return
+    files.forEach((file) => {
+      const reader = new FileReader()
+      reader.onload = (ev) => {
+        const dataUrl = ev.target?.result as string
+        setAttachedImages((prev) =>
+          prev.length < 5
+            ? [...prev, { file, preview: dataUrl, mimeType: file.type || "image/jpeg" }]
+            : prev,
+        )
+      }
+      reader.readAsDataURL(file)
+    })
     e.target.value = ""
+  }, [])
+
+  const removeAttached = useCallback((index: number) => {
+    setAttachedImages((prev) => prev.filter((_, i) => i !== index))
   }, [])
 
   const sendMessage = useCallback(
     async (text: string) => {
       const trimmed = text.trim()
-      if ((!trimmed && !attachedImage) || loading) return
+      if ((!trimmed && !attachedImages.length) || loading) return
 
       setInput("")
       const userMsgId = `u-${Date.now()}`
       const asstMsgId = `a-${Date.now()}`
-      const imageSnapshot = attachedImage
-      const isRateMode = !!imageSnapshot
+      const imagesSnapshot = attachedImages
+      const isRateMode = imagesSnapshot.length > 0
 
       setMessages((prev) => [
         ...prev,
@@ -98,21 +111,30 @@ export default function GeneratePage() {
           id: userMsgId,
           role: "user",
           text: trimmed,
-          uploadedImage: imageSnapshot
-            ? { data: imageSnapshot.preview.split(",")[1], mimeType: imageSnapshot.mimeType }
+          uploadedImages: isRateMode
+            ? imagesSnapshot.map((img) => ({
+                data: img.preview.split(",")[1],
+                mimeType: img.mimeType,
+              }))
             : undefined,
         },
         { id: asstMsgId, role: "assistant", text: "", loading: true },
       ])
-      setAttachedImage(null)
+      setAttachedImages([])
       scrollToBottom()
       setLoading(true)
 
       try {
-        if (isRateMode && imageSnapshot) {
+        if (isRateMode) {
           const fd = new FormData()
-          fd.append("image", imageSnapshot.file)
-          fd.append("question", trimmed || "Rate this outfit and suggest what goes with it")
+          imagesSnapshot.forEach((img) => fd.append("image", img.file))
+          fd.append(
+            "question",
+            trimmed ||
+              (imagesSnapshot.length > 1
+                ? "Do these items match well together?"
+                : "Rate this outfit and suggest what goes with it"),
+          )
           if (userId) fd.append("userId", userId)
 
           const resp = await fetch("/api/rate-outfit", { method: "POST", body: fd })
@@ -122,7 +144,7 @@ export default function GeneratePage() {
           }
           const data = (await resp.json()) as RateResult
           setMessages((prev) =>
-            prev.map((m) => (m.id === asstMsgId ? { ...m, loading: false, rateResult: data } : m))
+            prev.map((m) => (m.id === asstMsgId ? { ...m, loading: false, rateResult: data } : m)),
           )
         } else {
           const resp = await fetch("/api/generate-outfit", {
@@ -170,7 +192,7 @@ export default function GeneratePage() {
         inputRef.current?.focus()
       }
     },
-    [loading, userId, attachedImage, scrollToBottom],
+    [loading, userId, attachedImages, scrollToBottom],
   )
 
   if (status === "loading") {
@@ -257,18 +279,25 @@ export default function GeneratePage() {
               <div className={`max-w-[85%] ${msg.role === "user" ? "items-end" : ""}`}>
                 {msg.role === "user" ? (
                   <div className="rounded-2xl rounded-tr-sm bg-sky-500 px-4 py-3 text-sm font-medium">
-                    {msg.uploadedImage && (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={`data:${msg.uploadedImage.mimeType};base64,${msg.uploadedImage.data}`}
-                        alt="Uploaded item"
-                        className="mb-2 max-h-48 w-auto rounded-xl object-contain"
-                      />
+                    {msg.uploadedImages && msg.uploadedImages.length > 0 && (
+                      <div className="mb-2 flex flex-wrap gap-2">
+                        {msg.uploadedImages.map((img, i) => (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            key={i}
+                            src={`data:${img.mimeType};base64,${img.data}`}
+                            alt={`Uploaded item ${i + 1}`}
+                            className="h-20 w-20 rounded-xl object-cover"
+                          />
+                        ))}
+                      </div>
                     )}
                     {msg.text ? (
                       <p>{msg.text}</p>
-                    ) : msg.uploadedImage ? (
-                      <p className="text-sky-100">Rate this outfit</p>
+                    ) : msg.uploadedImages?.length ? (
+                      <p className="text-sky-100">
+                        {msg.uploadedImages.length > 1 ? "Do these match?" : "Rate this outfit"}
+                      </p>
                     ) : null}
                   </div>
                 ) : msg.loading ? (
@@ -290,34 +319,31 @@ export default function GeneratePage() {
                   </div>
                 ) : msg.generateResult ? (
                   <div className="space-y-4 rounded-2xl rounded-tl-sm border border-white/10 bg-white/5 px-4 py-4">
-                    {/* Row 1: item + match side by side */}
                     <div className="flex gap-3">
-                      <div className="flex-1 min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="mb-1.5 text-[10px] uppercase tracking-wide text-white/35">Your item</p>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={`data:${msg.generateResult.mainItem.mimeType};base64,${msg.generateResult.mainItem.imageData}`}
                           alt="Generated item"
-                          className="w-full rounded-xl object-cover aspect-square"
+                          className="aspect-square w-full rounded-xl object-cover"
                         />
                       </div>
                       {msg.generateResult.matchItem && (
-                        <div className="flex-1 min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="mb-1.5 text-[10px] uppercase tracking-wide text-white/35">Pairs with</p>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={`data:${msg.generateResult.matchItem.mimeType};base64,${msg.generateResult.matchItem.imageData}`}
                             alt={msg.generateResult.matchItem.description}
-                            className="w-full rounded-xl object-cover aspect-square"
+                            className="aspect-square w-full rounded-xl object-cover"
                           />
-                          <p className="mt-1 text-[11px] text-white/50 truncate">
+                          <p className="mt-1 truncate text-[11px] text-white/50">
                             {msg.generateResult.matchItem.description}
                           </p>
                         </div>
                       )}
                     </div>
-
-                    {/* Row 2: combined look */}
                     {msg.generateResult.combinedItem && (
                       <div>
                         <p className="mb-1.5 text-[10px] uppercase tracking-wide text-white/35">The look together</p>
@@ -329,67 +355,68 @@ export default function GeneratePage() {
                         />
                       </div>
                     )}
-
-                    {/* Match paragraph */}
                     {msg.generateResult.matchParagraph && (
-                      <p className="text-sm leading-6 text-white/65 border-t border-white/10 pt-3">
+                      <p className="border-t border-white/10 pt-3 text-sm leading-6 text-white/65">
                         {msg.generateResult.matchParagraph}
                       </p>
                     )}
                   </div>
                 ) : msg.rateResult ? (
-                  <div className="space-y-4 rounded-2xl rounded-tl-sm border border-white/10 bg-white/5 px-4 py-4">
-                    {/* Rating */}
-                    <div className="flex items-center gap-4">
-                      <div className="text-center">
-                        <p className="text-4xl font-bold leading-none text-white">
-                          {msg.rateResult.rating}
-                        </p>
-                        <p className="text-sm text-white/40">/10</p>
-                      </div>
-                      <div>
-                        <p className="font-semibold text-white">{msg.rateResult.verdict}</p>
-                        <div className="mt-1 flex gap-0.5">
-                          {[1, 2, 3, 4, 5].map((i) => (
-                            <Star
-                              key={i}
-                              size={14}
-                              className={
-                                i <= Math.round(msg.rateResult!.rating / 2)
-                                  ? "fill-yellow-400 text-yellow-400"
-                                  : "text-white/20"
-                              }
-                            />
-                          ))}
-                        </div>
-                      </div>
+                  msg.rateResult.notClothing ? (
+                    <div className="rounded-2xl rounded-tl-sm border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-300">
+                      Please consider reupload — one or more images don&apos;t appear to be clothing items.
                     </div>
-
-                    <p className="text-sm leading-6 text-white/70">{msg.rateResult.feedback}</p>
-
-                    {msg.rateResult.suggestions.length > 0 && (
-                      <div>
-                        <p className="mb-2 text-[11px] uppercase tracking-wide text-white/35">
-                          Suggested additions
-                        </p>
-                        <div className="flex flex-wrap gap-3">
-                          {msg.rateResult.suggestions.map((s, i) => (
-                            <div key={i} className="flex-none">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={`data:${s.mimeType};base64,${s.imageData}`}
-                                alt={s.name}
-                                className="h-32 w-32 rounded-xl object-cover"
+                  ) : (
+                    <div className="space-y-4 rounded-2xl rounded-tl-sm border border-white/10 bg-white/5 px-4 py-4">
+                      <div className="flex items-center gap-4">
+                        <div className="text-center">
+                          <p className="text-4xl font-bold leading-none text-white">
+                            {msg.rateResult.rating}
+                          </p>
+                          <p className="text-sm text-white/40">/10</p>
+                        </div>
+                        <div>
+                          <p className="font-semibold text-white">{msg.rateResult.verdict}</p>
+                          <div className="mt-1 flex gap-0.5">
+                            {[1, 2, 3, 4, 5].map((i) => (
+                              <Star
+                                key={i}
+                                size={14}
+                                className={
+                                  i <= Math.round(msg.rateResult!.rating / 2)
+                                    ? "fill-yellow-400 text-yellow-400"
+                                    : "text-white/20"
+                                }
                               />
-                              <p className="mt-1 w-32 truncate text-center text-[11px] text-white/50">
-                                {s.name}
-                              </p>
-                            </div>
-                          ))}
+                            ))}
+                          </div>
                         </div>
                       </div>
-                    )}
-                  </div>
+                      <p className="text-sm leading-6 text-white/70">{msg.rateResult.feedback}</p>
+                      {msg.rateResult.suggestions.length > 0 && (
+                        <div>
+                          <p className="mb-2 text-[11px] uppercase tracking-wide text-white/35">
+                            Suggested additions
+                          </p>
+                          <div className="flex flex-wrap gap-3">
+                            {msg.rateResult.suggestions.map((s, i) => (
+                              <div key={i} className="flex-none">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={`data:${s.mimeType};base64,${s.imageData}`}
+                                  alt={s.name}
+                                  className="h-32 w-32 rounded-xl object-cover"
+                                />
+                                <p className="mt-1 w-32 truncate text-center text-[11px] text-white/50">
+                                  {s.name}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )
                 ) : msg.text ? (
                   <div className="rounded-2xl rounded-tl-sm border border-white/10 bg-white/5 px-4 py-3">
                     <p className="text-sm text-white/80">{msg.text}</p>
@@ -402,7 +429,7 @@ export default function GeneratePage() {
         </div>
       </div>
 
-      {/* Example prompts — visible only on welcome screen */}
+      {/* Example prompts */}
       {messages.length === 1 && !loading && (
         <div className="shrink-0 px-4 pb-2 md:px-10">
           <div className="mx-auto max-w-2xl">
@@ -419,14 +446,14 @@ export default function GeneratePage() {
                 </button>
               ))}
             </div>
-            <p className="mb-2 text-xs text-white/30">Or rate a photo:</p>
+            <p className="mb-2 text-xs text-white/30">Or check if your clothes match:</p>
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={loading}
               className="flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs text-white/60 transition hover:border-violet-400/40 hover:text-violet-300 disabled:opacity-40"
             >
               <Paperclip size={11} />
-              Upload a clothing photo to get rated
+              Upload one or more clothing photos
             </button>
           </div>
         </div>
@@ -435,30 +462,44 @@ export default function GeneratePage() {
       {/* Input bar */}
       <div className="shrink-0 border-t border-white/10 px-4 py-4 md:px-10">
         <div className="mx-auto max-w-2xl space-y-2">
-          {attachedImage && (
-            <div className="relative inline-block">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={attachedImage.preview}
-                alt="attached"
-                className="h-16 w-16 rounded-xl object-cover"
-              />
-              <button
-                onClick={() => setAttachedImage(null)}
-                className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-white/70 backdrop-blur transition hover:bg-black hover:text-white"
-              >
-                <X size={10} />
-              </button>
+          {/* Attached image thumbnails */}
+          {attachedImages.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {attachedImages.map((img, i) => (
+                <div key={i} className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={img.preview}
+                    alt={`attached ${i + 1}`}
+                    className="h-14 w-14 rounded-xl object-cover"
+                  />
+                  <button
+                    onClick={() => removeAttached(i)}
+                    className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/70 text-white/70 backdrop-blur transition hover:bg-black hover:text-white"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ))}
+              {attachedImages.length < 5 && (
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={loading}
+                  className="flex h-14 w-14 items-center justify-center rounded-xl border border-dashed border-white/20 text-white/30 transition hover:border-white/40 hover:text-white/60 disabled:opacity-40"
+                >
+                  <Paperclip size={14} />
+                </button>
+              )}
             </div>
           )}
 
           <div className="flex items-center gap-3">
             <button
               onClick={() => fileInputRef.current?.click()}
-              disabled={loading}
-              title="Attach a clothing photo to rate it"
+              disabled={loading || attachedImages.length >= 5}
+              title="Attach clothing photos (up to 5)"
               className={`grid h-11 w-11 shrink-0 place-items-center rounded-full border transition disabled:opacity-40 ${
-                attachedImage
+                attachedImages.length > 0
                   ? "border-sky-400/60 bg-sky-400/10 text-sky-300"
                   : "border-white/15 text-white/40 hover:border-white/30 hover:text-white/70"
               }`}
@@ -477,7 +518,9 @@ export default function GeneratePage() {
                 }
               }}
               placeholder={
-                attachedImage
+                attachedImages.length > 1
+                  ? "Ask if they match, or just send…"
+                  : attachedImages.length === 1
                   ? "Ask about this item or just send to rate…"
                   : "Describe a clothing item or outfit…"
               }
@@ -487,7 +530,7 @@ export default function GeneratePage() {
 
             <button
               onClick={() => sendMessage(input)}
-              disabled={(!input.trim() && !attachedImage) || loading}
+              disabled={(!input.trim() && !attachedImages.length) || loading}
               className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sky-400 text-black transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:bg-white/20 disabled:text-white/40"
             >
               <Send size={18} />
@@ -499,6 +542,7 @@ export default function GeneratePage() {
           ref={fileInputRef}
           type="file"
           accept="image/*"
+          multiple
           onChange={handleFileSelect}
           className="hidden"
         />
