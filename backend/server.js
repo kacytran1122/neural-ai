@@ -13,6 +13,9 @@ const db = process.env.DATABASE_URL
   ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
   : null;
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const toDbUserId = (str) => (str && UUID_RE.test(str) ? str : null);
+
 const app = express();
 app.set("trust proxy", 1);
 const PORT = process.env.PORT || 3001;
@@ -629,7 +632,7 @@ app.post("/api/generate-outfit", async (req, res) => {
       try {
         const dbRes = await db.query(
           `INSERT INTO generated_outfits (user_id, description, image_data, mime_type) VALUES ($1, $2, $3, $4) RETURNING id`,
-          [userId || null, description.trim(), result.imageData, result.mimeType]
+          [toDbUserId(userId), description.trim(), result.imageData, result.mimeType]
         );
         savedId = dbRes.rows[0].id;
       } catch (dbErr) {
@@ -650,7 +653,7 @@ app.get("/api/generated-outfits", async (req, res) => {
   try {
     const rows = await db.query(
       `SELECT id, description, image_data, mime_type, created_at FROM generated_outfits WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20`,
-      [userId || null]
+      [toDbUserId(userId)]
     );
     res.json(rows.rows);
   } catch (err) {
@@ -869,7 +872,7 @@ app.post(["/api/analyze", "/api/score"], analyzeRateLimit, upload.single("image"
 
           const sessionRes = await db.query(
             `INSERT INTO outfit_sessions (user_id, city, country, weather) VALUES ($1, $2, $3, $4) RETURNING id`,
-            [userId, location?.city || null, location?.country || null, weather]
+            [toDbUserId(userId), location?.city || null, location?.country || null, weather]
           );
           const sessionId = sessionRes.rows[0].id;
 

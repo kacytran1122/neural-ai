@@ -3,6 +3,7 @@ pillow
 torch
 torchvision
 flask
+waitress
 ultralytics
 opencv-python
 # CLIP must be installed from source:

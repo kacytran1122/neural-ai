@@ -48,4 +48,10 @@ if __name__ == "__main__":
         print(f"[ERROR] Pose model import failed: {e}", flush=True)
     print("Models ready.", flush=True)
     port = int(os.environ.get("ML_PORT", "5001"))
-    app.run(host="127.0.0.1", port=port, threaded=True)
+    try:
+        from waitress import serve
+        print(f"Starting production WSGI server on 127.0.0.1:{port}", flush=True)
+        serve(app, host="127.0.0.1", port=port, threads=4)
+    except ImportError:
+        print(f"[WARN] waitress not installed — falling back to Flask dev server on port {port}", flush=True)
+        app.run(host="127.0.0.1", port=port, threaded=True)
