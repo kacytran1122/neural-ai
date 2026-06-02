@@ -1,14 +1,19 @@
 import { NextRequest, NextResponse } from "next/server"
 
-const GEMINI_IMAGE_MODEL =
-  "gemini-2.5-flash-preview-image-generation"
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
-async function callGemini(
+// Try models in order; some keys only have access to specific preview models.
+const GEMINI_IMAGE_MODELS = [
+  "gemini-2.0-flash-preview-image-generation",
+  "gemini-2.5-flash-preview-image-generation",
+]
+
+async function callGeminiModel(
+  model: string,
   prompt: string,
   apiKey: string,
-): Promise<{ imageData: string; mimeType: string } | null> {
-  const res = await fetch(`${GEMINI_BASE}/${GEMINI_IMAGE_MODEL}:generateContent?key=${apiKey}`, {
+): Promise<{ imageData: string; mimeType: string }> {
+  const res = await fetch(`${GEMINI_BASE}/${model}:generateContent?key=${apiKey}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -17,14 +22,42 @@ async function callGemini(
     }),
     signal: AbortSignal.timeout(45000),
   })
-  if (!res.ok) return null
+
   const data = await res.json()
+
+  if (!res.ok) {
+    const msg = data?.error?.message ?? `Gemini ${model} returned ${res.status}`
+    throw new Error(msg)
+  }
+
   const parts: Array<{ inlineData?: { data: string; mimeType: string } }> =
     data?.candidates?.[0]?.content?.parts ?? []
   const img = parts.find((p) => p.inlineData)
-  return img
-    ? { imageData: img.inlineData!.data, mimeType: img.inlineData!.mimeType ?? "image/png" }
-    : null
+  if (!img) {
+    const finishReason: string = data?.candidates?.[0]?.finishReason ?? "unknown"
+    throw new Error(`Gemini returned no image (finishReason: ${finishReason})`)
+  }
+  return { imageData: img.inlineData!.data, mimeType: img.inlineData!.mimeType ?? "image/png" }
+}
+
+async function callGemini(
+  prompt: string,
+  apiKey: string,
+): Promise<{ imageData: string; mimeType: string }> {
+  let lastError = new Error("No Gemini models tried")
+  for (const model of GEMINI_IMAGE_MODELS) {
+    try {
+      return await callGeminiModel(model, prompt, apiKey)
+    } catch (err) {
+      lastError = err as Error
+      // If this is an auth/permission error, no point trying the next model.
+      const msg = (err as Error).message.toLowerCase()
+      if (msg.includes("api key") || msg.includes("permission") || msg.includes("403") || msg.includes("401")) {
+        throw err
+      }
+    }
+  }
+  throw lastError
 }
 
 async function callOpenAI(
@@ -43,11 +76,8 @@ async function callOpenAI(
     }),
     signal: AbortSignal.timeout(60000),
   })
-  if (!res.ok) {
-    const err = await res.json().catch(() => null)
-    throw new Error(err?.error?.message ?? `OpenAI returned ${res.status}`)
-  }
   const data = await res.json()
+  if (!res.ok) throw new Error(data?.error?.message ?? `OpenAI returned ${res.status}`)
   const b64: string | undefined = data?.data?.[0]?.b64_json
   if (!b64) throw new Error("OpenAI returned no image data")
   return { imageData: b64, mimeType: "image/png" }
@@ -55,7 +85,7 @@ async function callOpenAI(
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
-  const description: string | undefined = (body?.description ?? "").trim()
+  const description: string = (body?.description ?? "").trim()
   if (!description) {
     return NextResponse.json({ error: "Description is required" }, { status: 400 })
   }
@@ -76,13 +106,10 @@ export async function POST(req: NextRequest) {
   try {
     if (geminiKey) {
       const result = await callGemini(prompt, geminiKey)
-      if (result) return NextResponse.json({ ...result, id: null })
-    }
-    if (openaiKey) {
-      const result = await callOpenAI(prompt, openaiKey)
       return NextResponse.json({ ...result, id: null })
     }
-    return NextResponse.json({ error: "Image generation failed" }, { status: 500 })
+    const result = await callOpenAI(prompt, openaiKey!)
+    return NextResponse.json({ ...result, id: null })
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 })
   }
