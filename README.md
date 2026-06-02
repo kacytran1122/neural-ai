@@ -1,6 +1,6 @@
 # Fitza AI — Real-Time Outfit Scorer & Stylist
 
-Fitza is a full-stack AI fashion assistant. Point your camera at your outfit and Fitza scores it live — breaking down color harmony and item compatibility in real time. Describe an outfit in plain text and Fitza generates a photo-realistic image. Upload photos of your clothes and Fitza plans three complete outfit combinations with AI-illustrated renders. A companion Chrome extension overlays personalized outfit suggestions while you shop on Amazon, SHEIN, Temu, and Walmart.
+Fitza is a full-stack AI fashion assistant with two features: point your camera at your outfit and Fitza scores it live — breaking down color harmony and item compatibility in real time. Or go to the Matching page to describe a clothing item and get a generated photo with a suggested matching piece, or upload photos of clothes to see how well they go together.
 
 **Live app:** https://neural-ai-web.onrender.com  
 **API:** https://neural-ai-api.onrender.com
@@ -12,9 +12,7 @@ Fitza is a full-stack AI fashion assistant. Point your camera at your outfit and
 1. [Access & Login](#access--login)
 2. [Features](#features)
    - [Live Outfit Scanner](#live-outfit-scanner)
-   - [Outfit Generator](#outfit-generator)
-   - [Wardrobe Visualizer](#wardrobe-visualizer)
-   - [Chrome Extension](#chrome-extension-v123)
+   - [Matching Outfit](#matching-outfit)
 3. [Architecture](#architecture)
 4. [How Scoring Works](#how-scoring-works)
 5. [API Reference](#api-reference)
@@ -32,9 +30,7 @@ Fitza supports both **guest** and **logged-in** use.
 | Feature | Guest | Logged In |
 |---|---|---|
 | Live outfit scanner | 3 free scans | Unlimited |
-| Chrome extension | ✓ | ✓ |
-| Outfit Generator | — | ✓ |
-| Wardrobe Visualizer | — | ✓ |
+| Matching Outfit | — | ✓ |
 
 ### Logging In
 
@@ -133,127 +129,54 @@ Camera frames are sent to the backend as JPEG images (compressed to 720 px max d
 
 ---
 
-### Outfit Generator
+### Matching Outfit
 
 > **Login required**
 
-A chat-style interface. Describe any clothing item or full outfit in plain text — Fitza sends it to **OpenAI DALL-E 3** (primary) or **Gemini 2.5 Flash image generation** (fallback) and returns a 1024×1024 photo-realistic image. The image is saved to the database and associated with your user ID.
+A chat-style interface at `/generate` with two modes depending on whether you type or upload.
 
-#### How to use it
+#### Generate mode (text input)
 
-1. Go to `/generate` or click **Generate an Outfit** on the landing page
-2. Type a description or click one of the example prompts:
-   - *A navy blue blazer with gold buttons*
-   - *Floral summer dress with strappy sandals*
-   - *Oversized beige hoodie with wide-leg grey joggers*
-   - *Black leather jacket with white sneakers*
-3. Press Enter or the send button
-4. Fitza generates and displays the image; it's automatically saved to your wardrobe history
+Describe any clothing item in plain text. Fitza:
+1. Uses **Gemini 2.5 Flash** (text) to pick one complementary matching piece and write a combined-look image prompt
+2. Generates three images in parallel: your described item, the suggested match, and a full-body combined look
+3. Returns a 2–3 sentence paragraph explaining why the two pieces work together
 
-#### Under the hood
+Example prompts:
+- *A navy blue blazer with gold buttons*
+- *Floral summer dress with strappy sandals*
+- *Oversized beige hoodie with wide-leg grey joggers*
+- *Black leather jacket with white sneakers*
 
-The frontend sends `POST /api/generate-outfit` with `{ description, userId }`. The backend:
-1. Tries `callOpenAIGenerateOutfit` (DALL-E 3, `response_format: b64_json`)
-2. Falls back to `callGeminiGenerateOutfit` (Gemini image generation model)
-3. Returns `{ imageData: base64, mimeType, id }` — the frontend renders `data:{mimeType};base64,{imageData}` directly
+The response shows **Your item** and **Pairs with** side-by-side, then **The look together** as a full combined outfit render, followed by the match explanation.
 
-If neither API key is configured the endpoint returns HTTP 503.
+#### Rate mode (image upload)
 
----
+Attach up to 5 photos of clothing items. Fitza:
+1. Uses **Gemini 2.5 Flash** (vision) or **GPT-4o** to analyze whether the items are clothing and how well they match
+2. Returns a rating out of 10, a verdict, 2–3 sentences of specific feedback on color harmony, style compatibility, and occasion fit
+3. Generates images of 2 suggested additions that would complete or improve the look
 
-### Wardrobe Visualizer
+If any uploaded image is not a clothing item, Fitza asks you to re-upload rather than producing a score.
 
-> **Login required**
+#### Image generation pipeline
 
-Upload photos of up to 15 clothing items. Fitza analyzes each garment using multimodal Gemini, plans three complete outfit combinations, and generates a full-body AI fashion illustration for each look.
+Both modes use the same generation chain with automatic fallback:
 
-#### How to use it
+1. **Gemini 2.0 Flash Exp** (`gemini-2.0-flash-exp`) — primary
+2. **Imagen 3** (`imagen-3.0-generate-002`) — fallback if Gemini Flash fails
+3. **OpenAI gpt-image-1** — final fallback if both Gemini models fail
 
-1. Go to `/wardrobe` or click **Visualize My Wardrobe** on the landing page
-2. Drag-and-drop or click to upload clothing photos (JPEG/PNG, up to 15 images)
-3. Choose a **style**: Casual · Formal · Smart Casual · Streetwear · Bohemian · Athleisure
-4. Choose an **occasion**: Any · Everyday · Work · Date Night · Party · Outdoor · Travel
-5. Optionally type a **weather hint** (e.g., "cold and rainy")
-6. Click **Generate Outfits**
-7. Watch the three-step progress indicator: Analyzing items → Planning combinations → Generating illustrations
-8. View, download, or share your three outfit renders
-
-#### Three-step AI pipeline
-
-**Step 1 — Garment analysis** (`gemini-2.5-flash`, multimodal)  
-All uploaded images are sent together. Gemini returns a JSON array describing each item: type, color, pattern, style, and a short description.
-
-**Step 2 — Outfit planning** (`gemini-2.5-flash`, text only)  
-The garment list plus your style/occasion/weather constraints are sent to Gemini. It returns exactly 3 outfit plans: name, which item numbers to combine, a 2–3 sentence description, and a detailed image generation prompt.
-
-**Step 3 — Illustration generation** (`gemini-2.5-flash-preview-image-generation`)  
-Each plan's image prompt is sent individually. Gemini returns an inline base64 image. Images are generated sequentially to stay within rate limits.
-
----
-
-### Chrome Extension (v1.2.3)
-
-A Chrome Manifest V3 extension that overlays an outfit suggestion panel on supported shopping sites. When you open a clothing product page, Fitza appears near the Add to Cart button and guides you through building a complete formal outfit.
-
-**Supported sites:** Amazon · SHEIN · Temu · Walmart
-
-#### Installation
-
-**Option A — Chrome Web Store:**  
-Search "Fitza Outfit Match" or find it at the Chrome Web Store listing.
-
-**Option B — Load unpacked (developer):**
-1. Open `chrome://extensions` in Chrome
-2. Enable **Developer mode** (toggle, top-right)
-3. Click **Load unpacked** and select the `chrome-extension/` folder
-4. Visit any supported clothing product page — the Fitza panel appears automatically
-
-**Option C — Install the zip:**  
-Download `fitza-extension.zip` from the repo root and drag it onto `chrome://extensions`.
-
-#### Using the panel
-
-1. Visit a clothing product page on Amazon, SHEIN, Temu, or Walmart
-2. Click the **Fitza: Build Your Formal Look** button that appears near the Add to Cart area
-3. On your first visit a quick setup modal asks:
-   - **Who are you shopping for?** Men / Women
-   - **Skin tone** (optional) — used to suggest color-matched pieces
-   - **Budget per piece** — Under $50 / $50–$100 / $100–$200 / $200+ / No limit
-4. Fitza shows one suggested complementary item at a time
-5. Click **Add to Cart** to open that suggested item's search results in a new tab so you can add it to your cart there
-6. Click **Skip** to move to the next suggestion
-7. Once all suggestions for the detected clothing category are reviewed, the panel shows a completion summary with any remaining outfit pieces still needed
-
-#### How suggestions work
-
-Fitza detects the product's category (top, bottom, shoes, dress, outerwear) and color from the page title and breadcrumbs. It then selects complementary formal pieces from a curated catalog:
-
-- **Men** — tuxedo jackets, dress shirts, trousers, oxfords, bow ties, cufflinks, pocket squares
-- **Women** — evening gowns, pencil skirts, blouses, court heels, clutches, jewelry
-
-If a skin tone was selected, color suggestions are drawn from per-tone palettes (e.g., fair skin → ivory, navy, lavender, sage). Otherwise color pairings are based on the product's detected color (e.g., black item → white, ivory, grey, navy, burgundy).
-
-The extension tracks your outfit progress across product pages within a browser session using `sessionStorage`, showing a progress bar and a missing-items list.
-
-#### Multi-site adapter system
-
-The extension uses a site adapter pattern. Each adapter defines:
-- `match` — detects the hostname
-- `isProductPage` — detects whether the current URL is a product detail page
-- `getTitle` / `getColor` / `getBreadcrumb` — reads product info from the DOM
-- `getButtonAnchor` — locates the Add to Cart button to position the Fitza button
-- `watchColorNode` — observes color/variant selector changes to re-run suggestions
-- `searchUrl` — builds a search URL with optional price filters
+Returns HTTP 503 if neither `GEMINI_API_KEY` nor `OPENAI_API_KEY` is set.
 
 ---
 
 ## Architecture
 
 ```
-fitza-ui/          Next.js frontend    — camera UI, auth, live scoring overlay, generate & wardrobe pages
-backend/           Node.js / Express   — API gateway, rate limiting, Gemini/OpenAI calls, Flask process manager
-ml/                Python / Flask      — YOLOv8 detection, pose estimation, GNN compatibility scoring
-chrome-extension/  Chrome MV3          — shopping-site outfit suggestion panel (no backend dependency)
+fitza-ui/   Next.js frontend  — camera UI, auth, live scoring overlay, matching page
+backend/    Node.js / Express  — API gateway, rate limiting, Gemini calls, Flask process manager
+ml/         Python / Flask     — YOLOv8 detection, pose estimation, GNN compatibility scoring
 ```
 
 ### Request flows
@@ -267,22 +190,21 @@ Browser camera → JPEG frame (720px) → POST /api/analyze
   → POST /api/recommend → Gemini 2.5 Flash → styling tip text
 ```
 
-**Outfit generation:**
+**Outfit generation (text → images):**
 ```
 POST /api/generate-outfit { description, userId }
-  → callOpenAIGenerateOutfit() → DALL-E 3 → base64 image
-  (fallback) → callGeminiGenerateOutfit() → Gemini image generation → base64 image
-  → save to PostgreSQL generated_outfits table
-  → { imageData, mimeType, id } → browser renders <img>
+  → Gemini 2.5 Flash (text) → plan: matchName, matchPrompt, combinedPrompt, matchParagraph
+  → generate 3 images in parallel (main item + match item + combined look)
+     using Gemini 2.0 Flash Exp → Imagen 3 → OpenAI gpt-image-1 (fallback chain)
+  → { mainItem, matchItem, combinedItem, matchParagraph, id } → browser renders chat card
 ```
 
-**Wardrobe visualization:**
+**Outfit rating (images → score + suggestions):**
 ```
-POST /api/wardrobe-visualize { images[], style, occasion, weather }
-  → Step 1: multimodal Gemini → garment JSON array
-  → Step 2: Gemini text → 3 outfit plans + image prompts
-  → Step 3: Gemini image generation × 3 → base64 images
-  → { outfits[] } → browser renders gallery
+POST /api/rate-outfit { images[], question }
+  → Gemini 2.5 Flash (vision) or GPT-4o → JSON: rating, verdict, feedback, suggestions[]
+  → generate suggestion images in parallel (same fallback chain)
+  → { rating, verdict, feedback, suggestions[] } → browser renders rating card
 ```
 
 **Weather & location:**
@@ -295,13 +217,13 @@ Fallback: GET /api/geoip → ipapi.co (server-side, cached 1 hour)
 ### Database schema (PostgreSQL)
 
 ```sql
-outfit_sessions  — one row per analyze request: user_id, city, country, weather (JSONB)
-outfit_scores    — one row per session: overall, harmony, compatibility, verdict
-detections       — one row per detected item: label, confidence, clothingColor, bbox (JSONB)
+outfit_sessions   — one row per analyze request: user_id, city, country, weather (JSONB)
+outfit_scores     — one row per session: overall, harmony, compatibility, verdict
+detections        — one row per detected item: label, confidence, clothingColor, bbox (JSONB)
 generated_outfits — one row per generation: user_id, description, image_data (base64), mime_type
 ```
 
-Database writes are fire-and-forget (non-blocking) on every `/api/analyze` call. If `DATABASE_URL` is not set, all DB operations are silently skipped.
+Database writes are fire-and-forget (non-blocking) on every `/api/analyze` and `/api/generate-outfit` call. If `DATABASE_URL` is not set, all DB operations are silently skipped.
 
 ---
 
@@ -466,54 +388,55 @@ Returns HTTP 503 with `{ "error": "Gemini not configured", "configured": false }
 
 ### `POST /api/generate-outfit`
 
-Generates a photo-realistic outfit image from a text description using DALL-E 3 (primary) or Gemini (fallback). Saves the result to the database.
+Plans and generates a main clothing item, a complementary match item, and a combined full-body look from a text description.
 
 **Request body:**
 ```json
-{ "description": "A navy blazer with grey trousers and white shirt", "userId": "optional-user-id" }
+{ "description": "A navy blazer with grey trousers", "userId": "optional-user-id" }
 ```
-
-**Response:**
-```json
-{ "imageData": "base64string...", "mimeType": "image/png", "id": 42 }
-```
-
-Returns HTTP 503 if neither `OPENAI_API_KEY` nor `GEMINI_API_KEY` is configured.
-
----
-
-### `GET /api/generated-outfits?userId=`
-
-Returns the user's outfit generation history (last 20 entries).
-
-**Response:** Array of `{ id, description, image_data, mime_type, created_at }`.
-
----
-
-### `POST /api/wardrobe-visualize`
-
-Three-step Gemini pipeline: analyze garments → plan outfits → generate illustrations.
-
-**Request:** `multipart/form-data`
-- `images[]` — up to 15 clothing photos
-- `style` — style preference string
-- `occasion` — occasion string
-- `weather` — optional weather hint string
 
 **Response:**
 ```json
 {
-  "outfits": [
-    {
-      "name": "Smart Casual Monday",
-      "items": [1, 3],
-      "description": "A relaxed but polished combination...",
-      "imageData": "base64...",
-      "mimeType": "image/png"
-    }
+  "mainItem":    { "imageData": "base64...", "mimeType": "image/png" },
+  "matchItem":   { "description": "Ivory dress shirt", "imageData": "base64...", "mimeType": "image/png" },
+  "combinedItem":{ "imageData": "base64...", "mimeType": "image/png" },
+  "matchParagraph": "The navy blazer pairs naturally with an ivory shirt...",
+  "id": 42
+}
+```
+
+`matchItem` and `combinedItem` are `null` if the planning step fails. Returns HTTP 503 if neither `GEMINI_API_KEY` nor `OPENAI_API_KEY` is configured.
+
+---
+
+### `POST /api/rate-outfit`
+
+Rates uploaded clothing photos for compatibility and generates suggested additions.
+
+**Request:** `multipart/form-data`
+- `image` (file, up to 5) — clothing photos (JPEG/PNG)
+- `question` (string, optional) — custom question; defaults to "Rate this outfit" / "Do these items match?"
+
+**Response (clothing detected):**
+```json
+{
+  "notClothing": false,
+  "rating": 8,
+  "verdict": "Great match",
+  "feedback": "The navy and cream tones complement each other...",
+  "suggestions": [
+    { "name": "White leather sneakers", "imageData": "base64...", "mimeType": "image/png" }
   ]
 }
 ```
+
+**Response (non-clothing detected):**
+```json
+{ "notClothing": true }
+```
+
+Returns HTTP 503 if neither API key is configured.
 
 ---
 
@@ -592,8 +515,7 @@ Open **http://localhost:3000** in your browser.
 | `ML_PORT` | `5001` | No | Flask ML server port |
 | `PYTHON_BIN` | `python` | No | Python executable (use `python3` on Linux) |
 | `RATE_LIMIT_MAX` | `120` | No | Max `/api/analyze` requests per minute per IP |
-| `OPENAI_API_KEY` | — | For generator | DALL-E 3 image generation (primary) |
-| `GEMINI_API_KEY` | — | For recommendations | Gemini 2.5 Flash styling tips + image generation fallback |
+| `GEMINI_API_KEY` | — | For recommendations | Gemini 2.5 Flash styling tips |
 | `OPENWEATHER_API_KEY` | — | For weather widget | OpenWeatherMap free key |
 | `DATABASE_URL` | — | No | PostgreSQL connection string — DB features disabled if absent |
 
@@ -605,6 +527,8 @@ Open **http://localhost:3000** in your browser.
 |---|---|---|
 | `NEXTAUTH_SECRET` | Yes | Random secret for NextAuth JWT signing (any long random string) |
 | `NEXTAUTH_URL` | Yes | Full URL of the frontend (e.g. `http://localhost:3000`) |
+| `GEMINI_API_KEY` | For generate/rate | Gemini image generation (primary) and vision analysis |
+| `OPENAI_API_KEY` | For generate/rate | OpenAI gpt-image-1 (fallback image generation) and GPT-4o (fallback vision) |
 | `AUTH_USERNAME` | No | Override login username (default: `fitzaai`) |
 | `AUTH_PASSWORD` | No | Override login password (default: `fitzaai`) |
 | `NEXT_PUBLIC_API_URL` | No | Backend URL (defaults to `http://localhost:3001` locally, `https://neural-ai-api.onrender.com` in production) |
@@ -623,8 +547,7 @@ Configured for **Render** via `render.yaml`. Two services are defined:
 ### Render environment variables to set manually
 
 On the **`neural-ai-api`** service:
-- `OPENAI_API_KEY` — your OpenAI key for DALL-E 3 outfit generation
-- `GEMINI_API_KEY` — your Google AI key for recommendations and wardrobe visualizer
+- `GEMINI_API_KEY` — your Google AI key for recommendations
 - `OPENWEATHER_API_KEY` — optional, for the weather widget
 - `DATABASE_URL` — PostgreSQL connection string (use a Render Postgres add-on or Supabase)
 
@@ -632,6 +555,8 @@ On the **`neural-ai-web`** service:
 - `NEXTAUTH_SECRET` — a random 32+ character string
 - `NEXTAUTH_URL` — `https://neural-ai-web.onrender.com` (or your custom domain)
 - `NEXT_PUBLIC_API_URL` — `https://neural-ai-api.onrender.com`
+- `GEMINI_API_KEY` — for the generate-outfit and rate-outfit routes
+- `OPENAI_API_KEY` — fallback for image generation and vision analysis
 
 ### Cold-start behaviour
 
@@ -651,11 +576,10 @@ Render's free/starter plans spin down idle services. On first request:
 | Backend | Node.js, Express 5, Multer, node-postgres (pg) |
 | ML server | Python, Flask, YOLOv8 (Ultralytics), PyTorch, CLIP, Pillow |
 | AI — recommendations | Google Gemini 2.5 Flash (`gemini-2.5-flash`) |
-| AI — image generation | OpenAI DALL-E 3 (primary), Gemini image generation (fallback) |
-| AI — wardrobe | Google Gemini 2.5 Flash (multimodal + text + image generation) |
+| AI — image generation | Gemini 2.0 Flash Exp (primary), Imagen 3 (fallback), OpenAI gpt-image-1 (final fallback) |
+| AI — vision analysis | Google Gemini 2.5 Flash (primary), OpenAI GPT-4o (fallback) |
 | Database | PostgreSQL (optional) |
 | GNN model | Custom PyTorch GNN trained on Polyvore dataset (`ml/item_compatibility_gnn.pth`) |
 | Deployment | Render (Docker + Node runtimes) |
-| Chrome extension | Manifest V3, vanilla JS, no dependencies |
 | Weather | OpenWeatherMap forecast API |
 | Geocoding | Nominatim (OpenStreetMap), ipapi.co |
