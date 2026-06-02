@@ -1098,11 +1098,7 @@ export default function LiveScoringPage() {
                     setGuestScans(newCount)
                   }
                   setShowConsentModal(false)
-                  if (!localStorage.getItem("fitza-walk-done")) {
-                    setWalkStep(0)
-                  } else {
-                    setEntered(true)
-                  }
+                  setWalkStep(0)
                 }}
                 className="flex-1 cursor-pointer rounded-full bg-white py-3 font-semibold text-black transition hover:bg-sky-100"
               >
