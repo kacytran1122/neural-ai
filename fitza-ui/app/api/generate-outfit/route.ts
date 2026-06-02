@@ -91,10 +91,26 @@ export async function POST(req: NextRequest) {
     "Clean white or neutral background, full item clearly visible, high detail, studio lighting."
 
   // Step 1: plan — get match item + combined look prompt + paragraph in one text call
+  // OpenAI is tried first; Gemini is the fallback.
   let plan: Plan | null = null
 
   try {
-    if (geminiKey) {
+    if (openaiKey) {
+      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [{ role: "user", content: PLAN_PROMPT(description) }],
+          max_tokens: 300,
+        }),
+        signal: AbortSignal.timeout(15000),
+      })
+      const data = await res.json()
+      const text: string = (data?.choices?.[0]?.message?.content ?? "").trim()
+      const m = text.match(/\{[\s\S]*\}/)
+      if (m) plan = JSON.parse(m[0]) as Plan
+    } else if (geminiKey) {
       const res = await fetch(
         `${GEMINI_V1BETA}/gemini-2.5-flash:generateContent?key=${geminiKey}`,
         {
@@ -109,21 +125,6 @@ export async function POST(req: NextRequest) {
       )
       const data = await res.json()
       const text: string = (data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim()
-      const m = text.match(/\{[\s\S]*\}/)
-      if (m) plan = JSON.parse(m[0]) as Plan
-    } else if (openaiKey) {
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
-        body: JSON.stringify({
-          model: "gpt-4o-mini",
-          messages: [{ role: "user", content: PLAN_PROMPT(description) }],
-          max_tokens: 300,
-        }),
-        signal: AbortSignal.timeout(15000),
-      })
-      const data = await res.json()
-      const text: string = (data?.choices?.[0]?.message?.content ?? "").trim()
       const m = text.match(/\{[\s\S]*\}/)
       if (m) plan = JSON.parse(m[0]) as Plan
     }
