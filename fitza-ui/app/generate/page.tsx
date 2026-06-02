@@ -301,18 +301,7 @@ export default function GeneratePage() {
                     ) : null}
                   </div>
                 ) : msg.loading ? (
-                  <div className="flex items-center gap-3 rounded-2xl rounded-tl-sm border border-white/10 bg-white/5 px-5 py-4">
-                    <div className="flex gap-1.5">
-                      {[0, 1, 2].map((i) => (
-                        <span
-                          key={i}
-                          className="h-2 w-2 animate-bounce rounded-full bg-sky-400"
-                          style={{ animationDelay: `${i * 0.18}s` }}
-                        />
-                      ))}
-                    </div>
-                    <span className="text-sm text-white/50">Working on it…</span>
-                  </div>
+                  <LoadingMessage isRateMode={!!msg.uploadedImages?.length} />
                 ) : msg.error ? (
                   <div className="rounded-2xl rounded-tl-sm border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-300">
                     {msg.error}
@@ -545,6 +534,46 @@ export default function GeneratePage() {
           multiple
           onChange={handleFileSelect}
           className="hidden"
+        />
+      </div>
+    </div>
+  )
+}
+
+function LoadingMessage({ isRateMode }: { isRateMode: boolean }) {
+  const [elapsed, setElapsed] = useState(0)
+  const ESTIMATED_SECS = isRateMode ? 30 : 50
+
+  useEffect(() => {
+    const id = setInterval(() => setElapsed((s) => s + 1), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  const progress = Math.min(94, Math.round((elapsed / ESTIMATED_SECS) * 100))
+
+  const label = isRateMode
+    ? elapsed < 5 ? "Analyzing your items…" : "Generating suggestions…"
+    : elapsed < 6 ? "Planning your outfit…" : elapsed < 18 ? "Generating your item…" : "Generating all images…"
+
+  return (
+    <div className="space-y-3 rounded-2xl rounded-tl-sm border border-white/10 bg-white/5 px-5 py-4">
+      <div className="flex items-center gap-3">
+        <div className="flex gap-1.5">
+          {[0, 1, 2].map((i) => (
+            <span
+              key={i}
+              className="h-2 w-2 animate-bounce rounded-full bg-sky-400"
+              style={{ animationDelay: `${i * 0.18}s` }}
+            />
+          ))}
+        </div>
+        <span className="flex-1 text-sm text-white/50">{label}</span>
+        <span className="text-xs tabular-nums text-white/30">{elapsed}s</span>
+      </div>
+      <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
+        <div
+          className="h-full rounded-full bg-sky-400 transition-all duration-1000 ease-linear"
+          style={{ width: `${progress}%` }}
         />
       </div>
     </div>
