@@ -4,34 +4,6 @@ import { saveGeneratedOutfit } from "@/lib/db"
 const GEMINI_V1BETA = "https://generativelanguage.googleapis.com/v1beta/models"
 const GEMINI_V1 = "https://generativelanguage.googleapis.com/v1/models"
 
-async function callGeminiFlash(
-  prompt: string,
-  apiKey: string,
-): Promise<{ imageData: string; mimeType: string }> {
-  const res = await fetch(
-    `${GEMINI_V1BETA}/gemini-2.0-flash-exp:generateContent?key=${apiKey}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
-      }),
-      signal: AbortSignal.timeout(45000),
-    },
-  )
-  const data = await res.json()
-  if (!res.ok) throw new Error(`gemini-2.0-flash-exp: ${data?.error?.message ?? res.status}`)
-  const parts: Array<{ inlineData?: { data: string; mimeType: string } }> =
-    data?.candidates?.[0]?.content?.parts ?? []
-  const img = parts.find((p) => p.inlineData)
-  if (!img) {
-    const reason: string = data?.candidates?.[0]?.finishReason ?? "unknown"
-    throw new Error(`gemini-2.0-flash-exp: no image returned (finishReason: ${reason})`)
-  }
-  return { imageData: img.inlineData!.data, mimeType: img.inlineData!.mimeType ?? "image/png" }
-}
-
 async function callImagen3(
   prompt: string,
   apiKey: string,
@@ -55,26 +27,6 @@ async function callImagen3(
   return { imageData: prediction.bytesBase64Encoded, mimeType: prediction.mimeType ?? "image/png" }
 }
 
-async function callGemini(
-  prompt: string,
-  apiKey: string,
-): Promise<{ imageData: string; mimeType: string }> {
-  const errors: string[] = []
-  try {
-    return await callGeminiFlash(prompt, apiKey)
-  } catch (e) {
-    errors.push((e as Error).message)
-    const msg = (e as Error).message.toLowerCase()
-    if (msg.includes("api key") || msg.includes("401") || msg.includes("403") || msg.includes("permission")) throw e
-  }
-  try {
-    return await callImagen3(prompt, apiKey)
-  } catch (e) {
-    errors.push((e as Error).message)
-  }
-  throw new Error(errors.join(" | "))
-}
-
 async function callOpenAI(
   prompt: string,
   apiKey: string,
@@ -93,8 +45,9 @@ async function callOpenAI(
 }
 
 function genImage(prompt: string, geminiKey?: string, openaiKey?: string) {
-  if (geminiKey) return callGemini(prompt, geminiKey)
-  return callOpenAI(prompt, openaiKey!)
+  if (openaiKey) return callOpenAI(prompt, openaiKey)
+  if (geminiKey) return callImagen3(prompt, geminiKey)
+  throw new Error("No AI key configured for image generation")
 }
 
 type Plan = {

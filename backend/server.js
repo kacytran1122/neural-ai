@@ -684,13 +684,65 @@ app.get("/api/geoip", async (req, res) => {
   }
 });
 
-// POST /api/recommend - calls Gemini with outfit context; 503 if GEMINI_API_KEY not set
+// --- OpenAI styling recommendation (same prompt as Gemini, uses gpt-4o-mini) ---
+
+async function callOpenAIRecommend(payload) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return null;
+
+  const prompt = buildGeminiPrompt(payload);
+  const body = JSON.stringify({
+    model: "gpt-4o-mini",
+    messages: [{ role: "user", content: prompt }],
+    max_tokens: 512,
+    temperature: 0.9,
+  });
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: "api.openai.com",
+        path: "/v1/chat/completions",
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Length": Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try {
+            const parsed = JSON.parse(data);
+            if (res.statusCode !== 200) {
+              console.error(`[openai/recommend] HTTP ${res.statusCode}: ${parsed?.error?.message || JSON.stringify(parsed).slice(0, 200)}`);
+              return resolve(null);
+            }
+            const text = parsed?.choices?.[0]?.message?.content;
+            resolve(text ? text.trim() : null);
+          } catch {
+            reject(new Error("OpenAI recommend returned invalid JSON"));
+          }
+        });
+      },
+    );
+    req.setTimeout(10000, () => { req.destroy(); reject(new Error("OpenAI recommend timeout")); });
+    req.on("error", reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+// POST /api/recommend - tries Gemini first, falls back to OpenAI; 503 if neither key is set
 app.post("/api/recommend", async (req, res) => {
   const { overall, colorHarmony, compatibility, verdict, detections, weather, location } = req.body || {};
   if (overall == null) return res.status(400).json({ error: "Missing outfit score data" });
   try {
-    const rec = await callGeminiRecommend({ overall, colorHarmony, compatibility, verdict, detections, weather, location });
-    if (!rec) return res.status(503).json({ error: "Gemini not configured", configured: false });
+    let rec = await callGeminiRecommend({ overall, colorHarmony, compatibility, verdict, detections, weather, location });
+    if (!rec) rec = await callOpenAIRecommend({ overall, colorHarmony, compatibility, verdict, detections, weather, location });
+    if (!rec) return res.status(503).json({ error: "AI not configured", configured: false });
     res.json({ recommendation: rec });
   } catch (err) {
     res.status(500).json({ error: err.message });

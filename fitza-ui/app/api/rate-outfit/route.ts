@@ -2,66 +2,41 @@ import { NextRequest, NextResponse } from "next/server"
 
 export const maxDuration = 120
 
-const GEMINI_V1BETA = "https://generativelanguage.googleapis.com/v1beta/models"
-
 async function generateImage(
   prompt: string,
   geminiKey?: string,
   openaiKey?: string,
 ): Promise<{ imageData: string; mimeType: string }> {
-  if (geminiKey) {
-    try {
-      const res = await fetch(
-        `${GEMINI_V1BETA}/gemini-2.0-flash-exp:generateContent?key=${geminiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
-          }),
-          signal: AbortSignal.timeout(45000),
-        },
-      )
-      const data = await res.json()
-      if (!res.ok) throw new Error(`gemini: ${data?.error?.message ?? res.status}`)
-      const parts: Array<{ inlineData?: { data: string; mimeType: string } }> =
-        data?.candidates?.[0]?.content?.parts ?? []
-      const img = parts.find((p) => p.inlineData)
-      if (!img) throw new Error("no image part")
-      return { imageData: img.inlineData!.data, mimeType: img.inlineData!.mimeType ?? "image/png" }
-    } catch { /* fall through to Imagen3 */ }
-
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1/models/imagen-3.0-generate-002:predict?key=${geminiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ instances: [{ prompt }], parameters: { sampleCount: 1 } }),
-          signal: AbortSignal.timeout(45000),
-        },
-      )
-      const data = await res.json()
-      if (!res.ok) throw new Error(`imagen3: ${data?.error?.message ?? res.status}`)
-      const pred = data?.predictions?.[0]
-      if (!pred?.bytesBase64Encoded) throw new Error("no image")
-      return { imageData: pred.bytesBase64Encoded, mimeType: pred.mimeType ?? "image/png" }
-    } catch { /* fall through to OpenAI */ }
+  if (openaiKey) {
+    const res = await fetch("https://api.openai.com/v1/images/generations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
+      body: JSON.stringify({ model: "gpt-image-1", prompt, n: 1, size: "1024x1024" }),
+      signal: AbortSignal.timeout(120000),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data?.error?.message ?? `OpenAI ${res.status}`)
+    const b64: string | undefined = data?.data?.[0]?.b64_json
+    if (!b64) throw new Error("OpenAI returned no image")
+    return { imageData: b64, mimeType: "image/png" }
   }
-
-  if (!openaiKey) throw new Error("No AI key configured")
-  const res = await fetch("https://api.openai.com/v1/images/generations", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
-    body: JSON.stringify({ model: "gpt-image-1", prompt, n: 1, size: "1024x1024" }),
-    signal: AbortSignal.timeout(120000),
-  })
-  const data = await res.json()
-  if (!res.ok) throw new Error(data?.error?.message ?? `OpenAI ${res.status}`)
-  const b64: string | undefined = data?.data?.[0]?.b64_json
-  if (!b64) throw new Error("OpenAI returned no image")
-  return { imageData: b64, mimeType: "image/png" }
+  if (geminiKey) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1/models/imagen-3.0-generate-002:predict?key=${geminiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instances: [{ prompt }], parameters: { sampleCount: 1 } }),
+        signal: AbortSignal.timeout(45000),
+      },
+    )
+    const data = await res.json()
+    if (!res.ok) throw new Error(`imagen3: ${data?.error?.message ?? res.status}`)
+    const pred = data?.predictions?.[0]
+    if (!pred?.bytesBase64Encoded) throw new Error("imagen3: no image returned")
+    return { imageData: pred.bytesBase64Encoded, mimeType: pred.mimeType ?? "image/png" }
+  }
+  throw new Error("No AI key configured")
 }
 
 type Analysis = {
