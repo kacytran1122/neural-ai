@@ -1,0 +1,17 @@
+node_modules/
+.next/
+dist/
+build/
+*.log
+yolov8*.pt
+*.pt
+*.pth
+.env
+.env.local
+.env.*.local
+__pycache__/
+*.py[cod]
+.venv/
+ml/polyvore_outfits/
+runs/
+datasets/

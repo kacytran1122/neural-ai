@@ -1,0 +1,11 @@
+numpy
+pillow
+torch
+torchvision
+flask
+ultralytics
+opencv-python
+# CLIP must be installed from source:
+#   pip install git+https://github.com/openai/CLIP.git
+# The PyPI stub below satisfies pip-check but the git install is canonical.
+openai-clip

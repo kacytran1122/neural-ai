@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 280px;
+      padding: 20px;
+      font-family: Arial, Helvetica, sans-serif;
+      background: #0a0a0a;
+      color: #fff;
+    }
+    .logo {
+      font-size: 16px; font-weight: 700; letter-spacing: 1.5px;
+      color: #38bdf8; margin-bottom: 10px;
+    }
+    p {
+      font-size: 12px; color: rgba(255,255,255,.6);
+      line-height: 1.6; margin-bottom: 14px;
+    }
+    .status {
+      font-size: 12px; padding: 10px 12px;
+      background: rgba(56,189,248,.1);
+      border: 1px solid rgba(56,189,248,.25);
+      border-radius: 8px; color: #38bdf8;
+      line-height: 1.5;
+    }
+    .status.ok { color: #4ade80; background: rgba(74,222,128,.1); border-color: rgba(74,222,128,.25); }
+  </style>
+</head>
+<body>
+  <div class="logo">🎩 FITZA</div>
+  <p>Shopping assistant active. Visit an Amazon product page - a <strong style="color:#fff">Fitza: Build Your Formal Look</strong> button will appear near the cart.</p>
+  <div class="status" id="status">Loading…</div>
+  <script src="popup.js"></script>
+</body>
+</html>

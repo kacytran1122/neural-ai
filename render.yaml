@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: neural-ai-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_BIN
+        value: python3
+
+  - type: web
+    name: neural-ai-web
+    runtime: node
+    plan: free
+    rootDir: fitza-ui
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start -- -p $PORT
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: NEXT_PUBLIC_API_URL
+        value: https://neural-ai-api.onrender.com

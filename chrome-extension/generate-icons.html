@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Fitza - Generate Extension Icons</title>
+  <style>
+    body { background:#0a0a0a; color:#fff; font-family:Arial,sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; gap:24px; }
+    h1  { font-size:18px; letter-spacing:1px; color:#38bdf8; }
+    p   { font-size:13px; color:rgba(255,255,255,.5); text-align:center; max-width:400px; line-height:1.6; }
+    .row { display:flex; gap:16px; align-items:flex-end; }
+    .item { display:flex; flex-direction:column; align-items:center; gap:8px; }
+    canvas { border:1px solid rgba(255,255,255,.1); border-radius:6px; }
+    a.dl { padding:6px 14px; background:linear-gradient(135deg,#0ea5e9,#38bdf8); color:#000; font-size:12px; font-weight:700; border-radius:6px; text-decoration:none; }
+    a.dl:hover { opacity:.85; }
+    small { font-size:11px; color:rgba(255,255,255,.35); }
+  </style>
+</head>
+<body>
+  <h1>🎩 FITZA - Icon Generator</h1>
+  <p>Click each download button to save the icon PNG, then place all three files in <code>chrome-extension/icons/</code>.</p>
+
+  <div class="row">
+    <div class="item"><canvas id="c16"  width="16"  height="16"></canvas>  <small>icon16.png</small>  <a class="dl" id="dl16"  download="icon16.png">Download</a></div>
+    <div class="item"><canvas id="c48"  width="48"  height="48"></canvas>  <small>icon48.png</small>  <a class="dl" id="dl48"  download="icon48.png">Download</a></div>
+    <div class="item"><canvas id="c128" width="128" height="128"></canvas> <small>icon128.png</small> <a class="dl" id="dl128" download="icon128.png">Download</a></div>
+  </div>
+
+  <script>
+    var SVG = `<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="512" height="512" fill="white"/>
+  <path d="M256 148 L180 220 L120 512 L256 512 Z" fill="#162040"/>
+  <path d="M256 148 L332 220 L392 512 L256 512 Z" fill="#162040"/>
+  <path d="M60 180 L180 220 L162 320 L60 290 Z" fill="#1c2a52"/>
+  <path d="M452 180 L332 220 L350 320 L452 290 Z" fill="#1c2a52"/>
+  <path d="M256 148 L200 210 L180 220 L230 155 Z" fill="#243166"/>
+  <path d="M256 148 L312 210 L332 220 L282 155 Z" fill="#243166"/>
+  <rect x="232" y="148" width="48" height="200" fill="white"/>
+  <polygon points="232,148 280,148 256,200" fill="white"/>
+  <path d="M218 152 L248 164 L248 172 L218 184 Z" fill="#0f1a35"/>
+  <path d="M294 152 L264 164 L264 172 L294 184 Z" fill="#0f1a35"/>
+  <rect x="248" y="161" width="16" height="14" rx="3" fill="#162040"/>
+  <circle cx="256" cy="240" r="7" fill="#162040"/>
+  <circle cx="256" cy="278" r="7" fill="#162040"/>
+  <circle cx="256" cy="316" r="7" fill="#162040"/>
+  <rect x="120" y="490" width="136" height="22" rx="2" fill="#1c2a52"/>
+  <rect x="256" y="490" width="136" height="22" rx="2" fill="#1c2a52"/>
+</svg>`;
+
+    var blob = new Blob([SVG], { type: 'image/svg+xml' });
+    var url  = URL.createObjectURL(blob);
+    var img  = new Image();
+
+    img.onload = function() {
+      [16, 48, 128].forEach(function(size) {
+        var canvas = document.getElementById('c' + size);
+        var ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, size, size);
+        document.getElementById('dl' + size).href = canvas.toDataURL('image/png');
+      });
+      URL.revokeObjectURL(url);
+    };
+
+    img.src = url;
+  </script>
+</body>
+</html>
