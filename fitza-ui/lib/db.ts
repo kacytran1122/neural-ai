@@ -113,17 +113,13 @@ export async function addWardrobeItem(
   description: string | null,
 ): Promise<number | null> {
   if (!sql) return null
-  try {
-    await ensureWardrobeTable()
-    const rows = await sql`
-      INSERT INTO wardrobe_items (user_id, category, name, source, image_data, mime_type, description)
-      VALUES (${userId}, ${category}, ${name}, ${source}, ${imageData}, ${mimeType}, ${description})
-      RETURNING id
-    `
-    return (rows[0] as { id: number }).id
-  } catch {
-    return null
-  }
+  await ensureWardrobeTable()
+  const rows = await sql`
+    INSERT INTO wardrobe_items (user_id, category, name, source, image_data, mime_type, description)
+    VALUES (${userId}, ${category}, ${name}, ${source}, ${imageData}, ${mimeType}, ${description})
+    RETURNING id
+  `
+  return (rows[0] as { id: number }).id
 }
 
 export async function deleteWardrobeItem(id: number, userId: string): Promise<boolean> {

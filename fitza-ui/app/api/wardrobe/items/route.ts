@@ -9,6 +9,10 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!process.env.DATABASE_URL) {
+    return NextResponse.json({ error: "DATABASE_URL is not configured — wardrobe requires a Neon DB connection" }, { status: 503 })
+  }
+
   const formData = await req.formData().catch(() => null)
   if (!formData) return NextResponse.json({ error: "Invalid request" }, { status: 400 })
 
@@ -30,5 +34,8 @@ export async function POST(req: NextRequest) {
   const mimeType = file.type || "image/jpeg"
 
   const id = await addWardrobeItem(userId, category, name, source, imageData, mimeType, description)
+  if (id === null) {
+    return NextResponse.json({ error: "Failed to save item — database error" }, { status: 500 })
+  }
   return NextResponse.json({ id })
 }
