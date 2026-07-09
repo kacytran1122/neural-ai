@@ -1,9 +1,15 @@
-# Fitza AI — Real-Time Outfit Scorer & Stylist
+# Fitza AI — Real-Time Outfit Scorer & AI Stylist
 
-Fitza is a full-stack AI fashion assistant with two features: point your camera at your outfit and Fitza scores it live — breaking down color harmony and item compatibility in real time. Or go to the Matching page to describe a clothing item and get a generated photo with a suggested matching piece, or upload photos of clothes to see how well they go together.
+Fitza is a full-stack AI fashion assistant. Point your camera at your outfit and Fitza scores it live — identifying each garment, breaking down colour harmony and item compatibility, and returning a personalised styling tip in real time. Or open the **Matching** page to describe a piece and generate a coordinated look, or upload photos to have an outfit rated.
 
-**Live app:** https://neural-ai-web.onrender.com  
-**API:** https://neural-ai-api.onrender.com
+**Live app:** https://neural-ai-web.onrender.com &nbsp;·&nbsp; **API:** https://neural-ai-api.onrender.com
+
+### Highlights
+
+- 🎥 **Live outfit scanner** — webcam frames analysed every 750 ms with YOLOv8 person detection, pose-aligned garment regions, and oriented bounding boxes that track each limb
+- 🧠 **Garment-aware scoring** — zero-shot **CLIP** garment classification, colour-harmony analysis, and a Polyvore-trained **GNN** for item compatibility, blended with a garment-formality signal
+- 👗 **Matching Outfit** — text-to-look generation and photo-based outfit rating, backed by a multi-model image-generation fallback chain
+- ⚡ **Production-ready** — per-IP rate limiting, graceful model fallbacks, cold-start handling, and optional PostgreSQL persistence
 
 ---
 
@@ -51,7 +57,7 @@ Prefer to stay a guest? Click **Continue as Guest**. Guest scans are tracked in 
 
 ### Live Outfit Scanner
 
-The main feature. Your webcam feed is analyzed every 750 ms. Fitza detects your clothing, scores it, and gives you an AI-generated styling tip — all in the browser.
+The main feature. Your webcam feed is analysed every 750 ms. Fitza detects your clothing, scores it, and gives you an AI-generated styling tip — all in the browser.
 
 #### How to use it
 
@@ -61,14 +67,14 @@ The main feature. Your webcam feed is analyzed every 750 ms. Fitza detects your 
 4. Stand 4–6 feet back so your full outfit — **top and bottom** — is visible
 5. A silhouette guide appears when you step into frame; it turns **green** when your pose is ready
 6. Fitza runs a **20-second scoring window** and locks in your final score
-7. Tap the glowing **?** button to read or hear your personalized AI styling tip
+7. Tap the glowing **?** button to read or hear your personalised AI styling tip
 
 #### Score breakdown
 
 | Metric | What it measures |
 |---|---|
 | **Overall** (0–100) | Weighted combination of the two sub-scores |
-| **Color harmony** | How well your colors work together — complementary, analogous, or tonal relationships |
+| **Colour harmony** | How well your colours work together — complementary, analogous, or tonal relationships |
 | **Item compatibility** | How well your pieces go together stylistically — scored by a GNN trained on the Polyvore outfit dataset |
 
 #### Scoring window mechanics
@@ -82,7 +88,7 @@ The main feature. Your webcam feed is analyzed every 750 ms. Fitza detects your 
 
 #### Pose guide
 
-A semi-transparent body silhouette overlays the camera when a person is detected but scoring hasn't started. The silhouette changes color:
+A semi-transparent body silhouette overlays the camera when a person is detected but scoring hasn't started. The silhouette changes colour:
 - **Red** — pose quality below 50, adjust your position
 - **Yellow** — pose quality 50–74, almost there
 - **Green** — ready to scan; hold still
@@ -93,7 +99,7 @@ A semi-transparent body silhouette overlays the camera when a person is detected
 |---|---|
 | Camera | Selfie (front) · Back — phone auto-selects back, desktop auto-selects front |
 | Crop zone | 9:16 · 3:4 · Full — trims the analysis frame to reduce background noise |
-| Debug colours | Toggles raw label colors on detection boxes for debugging |
+| Debug colours | Toggles raw label colours on detection boxes for debugging |
 
 #### Status messages
 
@@ -109,13 +115,13 @@ A semi-transparent body silhouette overlays the camera when a person is detected
 
 #### AI styling recommendations
 
-After every scoring window, Fitza requests a personalized recommendation from **Gemini 2.5 Flash** via `/api/recommend`. The prompt includes:
+After every scoring window, Fitza requests a personalised recommendation from **Gemini 2.5 Flash** via `/api/recommend`. The prompt includes:
 - The exact score breakdown (overall, harmony, compatibility, verdict)
-- Every detected garment — its CLIP-classified type (e.g. "polo shirt", "jeans") when available, and its extracted color
+- Every detected garment — its CLIP-classified type (e.g. "polo shirt", "jeans") when available, and its extracted colour
 - Current local weather (temperature, description, rain probability)
 - Your city and country
 
-If Gemini is unavailable (no key, rate limited), Fitza falls back to a curated static bank of 20 tips organized by context: `harmony_low`, `compat_low`, `both_low`, `good`, `strong`. Tips never repeat within a session.
+If Gemini is unavailable (no key, rate limited), Fitza falls back to a curated static bank of 20 tips organised by context: `harmony_low`, `compat_low`, `both_low`, `good`, `strong`. Tips never repeat within a session.
 
 After scoring, the recommendation is also read aloud via the **Web Speech API** (`window.speechSynthesis`).
 
@@ -125,7 +131,7 @@ After 3 scans a modal appears prompting you to log in for unlimited access. Gues
 
 #### Privacy
 
-Camera frames are sent to the backend as JPEG images (compressed to 720 px max dimension at 72% quality), analyzed immediately, and deleted from disk. No images are stored or logged.
+Camera frames are sent to the backend as JPEG images (compressed to 720 px max dimension at 72% quality), analysed immediately, and deleted from disk. No images are stored or logged.
 
 ---
 
@@ -153,8 +159,8 @@ The response shows **Your item** and **Pairs with** side-by-side, then **The loo
 #### Rate mode (image upload)
 
 Attach up to 5 photos of clothing items. Fitza:
-1. Uses **Gemini 2.5 Flash** (vision) or **GPT-4o** to analyze whether the items are clothing and how well they match
-2. Returns a rating out of 10, a verdict, 2–3 sentences of specific feedback on color harmony, style compatibility, and occasion fit
+1. Uses **Gemini 2.5 Flash** (vision) or **GPT-4o** to analyse whether the items are clothing and how well they match
+2. Returns a rating out of 10, a verdict, 2–3 sentences of specific feedback on colour harmony, style compatibility, and occasion fit
 3. Generates images of 2 suggested additions that would complete or improve the look
 
 If any uploaded image is not a clothing item, Fitza asks you to re-upload rather than producing a score.
@@ -185,7 +191,7 @@ ml/         Python / Flask     — YOLOv8 detection, pose estimation, GNN compat
 ```
 Browser camera → JPEG frame (720px) → POST /api/analyze
   → Node backend → callFlaskAnalyzer() → POST Flask /analyze
-    → YOLOv8 detection + pose estimation + color extraction
+    → YOLOv8 detection + pose estimation + colour extraction
     → CLIP garment-type classification + GNN scoring
   → score JSON → browser renders overlay (boxes labelled with garment type)
   → POST /api/recommend → Gemini 2.5 Flash → styling tip text
@@ -297,14 +303,14 @@ When hip keypoints have low confidence (common when only the waistband is in fra
 
 Both a torso/top region and a leg/bottom region must be visible before the scoring window opens. This is why the UI says "Show top and bottom" until you step back far enough.
 
-### 4. Color extraction
+### 4. Colour extraction
 
-Each clothing region is cropped from the original image. Three layers of filtering are applied before color sampling:
+Each clothing region is cropped from the original image. Three layers of filtering are applied before colour sampling:
 1. **Skin-tone exclusion** — pixels matching common skin-tone hue/saturation ranges are removed
-2. **Background exclusion** — the background color is estimated from the top 8% of the frame; any pixel within color distance 40 of that background color is removed
-3. **Hair-region skip** — the top 20% of the torso region is excluded to prevent hair from influencing the torso color
+2. **Background exclusion** — the background colour is estimated from the top 8% of the frame; any pixel within colour distance 40 of that background colour is removed
+3. **Hair-region skip** — the top 20% of the torso region is excluded to prevent hair from influencing the torso colour
 
-The dominant clothing color is sampled as a HEX value using k-means clustering on the remaining pixels.
+The dominant clothing colour is sampled as a HEX value using k-means clustering on the remaining pixels.
 
 ### 5. Garment-type classification (CLIP)
 
@@ -316,9 +322,9 @@ Each clothing crop (top, bottom, torso, and legs) is passed through a zero-shot 
 
 CLIP is loaded once at Flask startup and its text-label embeddings are cached, so per-frame classification is cheap. If CLIP is not installed the step is skipped gracefully — detections simply carry no `clothingType` and everything else continues to work.
 
-### 6. Color harmony (0–100)
+### 6. Colour harmony (0–100)
 
-The extracted colors across all visible regions are analyzed for:
+The extracted colours across all visible regions are analysed for:
 - **Complementary** relationships (opposite hue wheel positions) — high score
 - **Analogous** relationships (adjacent hue wheel positions) — high score
 - **Tonal** (same hue, varying lightness) — high score
@@ -330,7 +336,7 @@ The final harmony score is a weighted average of all pairwise relationships.
 
 A graph neural network (GNN) trained on the [Polyvore outfit dataset](https://github.com/xthan/polyvore-dataset) predicts how well the detected clothing categories go together. The trained weights are stored in `ml/item_compatibility_gnn.pth`. Each detected item is embedded into a graph node; edges represent outfit pairings; the GNN outputs a compatibility probability.
 
-When CLIP has classified at least two pieces, a **garment-formality** signal is blended into the compatibility score (60% color/GNN-based, 40% formality-based). Each garment type carries a formality weight from `0.0` (e.g. joggers, tank top) to `1.0` (e.g. blazer, dress trousers); the score penalises large formality mismatches — a blazer paired with joggers scores low, a blazer with chinos scores high.
+When CLIP has classified at least two pieces, a **garment-formality** signal is blended into the compatibility score (60% colour/GNN-based, 40% formality-based). Each garment type carries a formality weight from `0.0` (e.g. joggers, tank top) to `1.0` (e.g. blazer, dress trousers); the score penalises large formality mismatches — a blazer paired with joggers scores low, a blazer with chinos scores high.
 
 ### 8. Final score
 
@@ -377,7 +383,7 @@ Returns backend + ML server status.
 
 ### `POST /api/analyze`
 
-Analyzes a camera frame. Also accessible as `POST /api/score`.
+Analyses a camera frame. Also accessible as `POST /api/score`.
 
 **Request:** `multipart/form-data`
 - `image` (file) — JPEG frame
@@ -419,7 +425,7 @@ Analyzes a camera frame. Also accessible as `POST /api/score`.
 
 ### `POST /api/recommend`
 
-Calls Gemini 2.5 Flash for a personalized styling recommendation.
+Calls Gemini 2.5 Flash for a personalised styling recommendation.
 
 **Request body:**
 ```json
