@@ -111,7 +111,7 @@ A semi-transparent body silhouette overlays the camera when a person is detected
 
 After every scoring window, Fitza requests a personalized recommendation from **Gemini 2.5 Flash** via `/api/recommend`. The prompt includes:
 - The exact score breakdown (overall, harmony, compatibility, verdict)
-- Every detected clothing item and its extracted color
+- Every detected garment — its CLIP-classified type (e.g. "polo shirt", "jeans") when available, and its extracted color
 - Current local weather (temperature, description, rain probability)
 - Your city and country
 
@@ -185,8 +185,9 @@ ml/         Python / Flask     — YOLOv8 detection, pose estimation, GNN compat
 ```
 Browser camera → JPEG frame (720px) → POST /api/analyze
   → Node backend → callFlaskAnalyzer() → POST Flask /analyze
-    → YOLOv8 detection + pose estimation + color extraction + GNN scoring
-  → score JSON → browser renders overlay
+    → YOLOv8 detection + pose estimation + color extraction
+    → CLIP garment-type classification + GNN scoring
+  → score JSON → browser renders overlay (boxes labelled with garment type)
   → POST /api/recommend → Gemini 2.5 Flash → styling tip text
 ```
 
@@ -305,7 +306,17 @@ Each clothing region is cropped from the original image. Three layers of filteri
 
 The dominant clothing color is sampled as a HEX value using k-means clustering on the remaining pixels.
 
-### 5. Color harmony (0–100)
+### 5. Garment-type classification (CLIP)
+
+Each clothing crop (top, bottom, torso, and legs) is passed through a zero-shot **OpenAI CLIP** classifier that matches the image against a set of garment labels (e.g. `polo shirt`, `dress shirt`, `hoodie`, `jeans`, `chinos`, `joggers`, `shorts`, `skirt`). The best match is attached to the detection as `clothingType` when its confidence is ≥ 0.3, and is used to:
+
+- Label the on-screen bounding box with a human-readable garment name instead of the generic `top`/`bottom`
+- Enrich the Gemini styling prompt (e.g. *"polo shirt (navy)"* rather than *"top"*)
+- Feed the garment-formality signal into item compatibility (see below)
+
+CLIP is loaded once at Flask startup and its text-label embeddings are cached, so per-frame classification is cheap. If CLIP is not installed the step is skipped gracefully — detections simply carry no `clothingType` and everything else continues to work.
+
+### 6. Color harmony (0–100)
 
 The extracted colors across all visible regions are analyzed for:
 - **Complementary** relationships (opposite hue wheel positions) — high score
@@ -315,11 +326,13 @@ The extracted colors across all visible regions are analyzed for:
 
 The final harmony score is a weighted average of all pairwise relationships.
 
-### 6. Item compatibility (0–100)
+### 7. Item compatibility (0–100)
 
 A graph neural network (GNN) trained on the [Polyvore outfit dataset](https://github.com/xthan/polyvore-dataset) predicts how well the detected clothing categories go together. The trained weights are stored in `ml/item_compatibility_gnn.pth`. Each detected item is embedded into a graph node; edges represent outfit pairings; the GNN outputs a compatibility probability.
 
-### 7. Final score
+When CLIP has classified at least two pieces, a **garment-formality** signal is blended into the compatibility score (60% color/GNN-based, 40% formality-based). Each garment type carries a formality weight from `0.0` (e.g. joggers, tank top) to `1.0` (e.g. blazer, dress trousers); the score penalises large formality mismatches — a blazer paired with joggers scores low, a blazer with chinos scores high.
+
+### 8. Final score
 
 ```
 overall = round(0.5 × colorHarmony + 0.5 × compatibility)
@@ -334,7 +347,7 @@ Verdicts:
 | 35–49 | Needs work |
 | 0–34 | Clashing |
 
-### 8. Grace period and window reset
+### 9. Grace period and window reset
 
 Two independent counters protect an active scoring window:
 
@@ -386,6 +399,7 @@ Analyzes a camera frame. Also accessible as `POST /api/score`.
       "confidence": 0.91,
       "x": 120, "y": 80, "w": 300, "h": 280,
       "clothingColor": "#2d4a8c",
+      "clothingType": "polo shirt",
       "angle": 0.04
     }
   ],
@@ -618,6 +632,7 @@ Render's free/starter plans spin down idle services. On first request:
 | Frontend | Next.js 15 (App Router), TypeScript, Tailwind CSS, NextAuth.js |
 | Backend | Node.js, Express 5, Multer, node-postgres (pg) |
 | ML server | Python, Flask, YOLOv8 (Ultralytics), PyTorch, CLIP, Pillow |
+| AI — garment classification | OpenAI CLIP `ViT-B/32` (zero-shot, CPU) |
 | AI — recommendations | Google Gemini 2.5 Flash (`gemini-2.5-flash`) |
 | AI — image generation | Gemini 2.0 Flash Exp (primary), Imagen 3 (fallback), OpenAI gpt-image-1 (final fallback) |
 | AI — vision analysis | Google Gemini 2.5 Flash (primary), OpenAI GPT-4o (fallback) |

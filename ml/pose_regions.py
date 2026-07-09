@@ -291,6 +291,15 @@ def body_part_boxes(kps: np.ndarray, person_box: list, image,
         c = _color(bx1, by1, bx2, by2, y_skip)
         if c:
             det["clothingColor"] = c
+        if label in ("left_leg", "right_leg"):
+            try:
+                from clothing_classifier import classify_region as _cr
+                leg_crop = image.crop((int(bx1), int(by1), int(bx2), int(by2)))
+                ct, ct_conf = _cr(leg_crop, label)
+                if ct and ct_conf >= 0.3:
+                    det["clothingType"] = ct
+            except Exception:
+                pass
         detections.append(det)
 
     # ── Arms (one box per arm, shoulder → wrist/elbow/estimated) ─────────────
@@ -359,6 +368,14 @@ def body_part_boxes(kps: np.ndarray, person_box: list, image,
             c = _color(bx1, by1, bx2, by2, y_skip=0.20)  # skip top 20% to avoid hair
             if c:
                 det["clothingColor"] = c
+            try:
+                from clothing_classifier import classify_region as _cr
+                torso_crop = image.crop((int(bx1), int(by1), int(bx2), int(by2)))
+                ct, ct_conf = _cr(torso_crop, "torso")
+                if ct and ct_conf >= 0.3:
+                    det["clothingType"] = ct
+            except Exception:
+                pass
             detections.append(det)
 
     return detections

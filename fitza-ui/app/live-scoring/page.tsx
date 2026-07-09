@@ -15,6 +15,7 @@ type Detection = {
   h: number
   color: string
   clothingColor?: string
+  clothingType?: string  // CLIP-classified garment name e.g. "polo shirt", "jeans"
   angle?: number
 }
 
@@ -565,7 +566,7 @@ export default function LiveScoringPage() {
       const label =
         box.label === "person"
           ? `${scoreOverallRef.current > 0 ? "Scoring outfit" : "Person detected"} ${Math.round(box.confidence * 100)}%`
-          : box.label
+          : box.clothingType ?? box.label
       const hasColorSwatch = !!box.clothingColor
       const swatchW = hasColorSwatch ? 18 : 0
       const bgW = Math.max(178, label.length * 8 + 24 + swatchW + (hasColorSwatch ? 8 : 0))

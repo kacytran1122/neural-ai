@@ -422,6 +422,44 @@ def compatibility_score(colors):
     return float((contrast * 0.3) + (saturation_control * 0.32) + (palette_intent * 0.38))
 
 
+# Formality scores 0.0 (most casual) → 1.0 (most formal).
+# Garment types not in this table fall back to the neutral midpoint (0.5).
+GARMENT_FORMALITY: dict = {
+    "blazer":         0.90,
+    "dress shirt":    0.85,
+    "jacket":         0.80,
+    "dress trousers": 0.90,
+    "chinos":         0.70,
+    "cardigan":       0.60,
+    "polo shirt":     0.55,
+    "sweater":        0.55,
+    "skirt":          0.55,
+    "jeans":          0.45,
+    "t-shirt":        0.30,
+    "sweatshirt":     0.25,
+    "shorts":         0.25,
+    "hoodie":         0.20,
+    "tank top":       0.15,
+    "leggings":       0.15,
+    "joggers":        0.10,
+}
+
+
+def garment_formality_score(clothing_types: list) -> float:
+    """Score 0–1 based on how well garment formality levels match.
+
+    Uses the maximum pairwise formality difference across all detected pieces.
+    A blazer (0.90) paired with joggers (0.10) → diff 0.80 → score ~0.04.
+    A blazer (0.90) paired with chinos (0.70) → diff 0.20 → score ~0.76.
+    Returns 1.0 when fewer than two classified types are available.
+    """
+    scores = [GARMENT_FORMALITY.get(ct, 0.5) for ct in clothing_types if ct]
+    if len(scores) < 2:
+        return 1.0
+    max_diff = max(abs(a - b) for i, a in enumerate(scores) for b in scores[i + 1:])
+    return float(max(0.0, 1.0 - max_diff * 1.2))
+
+
 def item_regions(person_crop, person_box, keypoints=None, background=None):
     """Extract top/bottom clothing regions from the person crop.
 
@@ -476,18 +514,24 @@ def item_regions(person_crop, person_box, keypoints=None, background=None):
         dominant = dominant_color_no_skin(crop, background=background)
         colors.append(dominant)
         r, g, b = int(dominant[0]), int(dominant[1]), int(dominant[2])
-        detections.append(
-            {
-                "label": label,
-                "confidence": 0.7,
-                "x": absolute_x + left,
-                "y": absolute_y + top,
-                "w": right - left,
-                "h": bottom - top,
-                "color": color,
-                "clothingColor": f"#{r:02x}{g:02x}{b:02x}",
-            }
-        )
+        det = {
+            "label": label,
+            "confidence": 0.7,
+            "x": absolute_x + left,
+            "y": absolute_y + top,
+            "w": right - left,
+            "h": bottom - top,
+            "color": color,
+            "clothingColor": f"#{r:02x}{g:02x}{b:02x}",
+        }
+        try:
+            from clothing_classifier import classify_region
+            ct, ct_conf = classify_region(crop, label)
+            if ct and ct_conf >= 0.3:
+                det["clothingType"] = ct
+        except Exception:
+            pass
+        detections.append(det)
 
     return detections, colors
 
@@ -658,6 +702,11 @@ def analyze(image_path):
     clothing_detections, colors = item_regions(person_crop, box, keypoints=kps, background=background)
     harmony = harmony_score(colors)
     compatibility = compatibility_score(colors)
+    # Blend garment-type formality into compatibility when CLIP has classified
+    # at least two pieces (60 % colour-based, 40 % formality-based).
+    clothing_types = [d.get("clothingType") for d in clothing_detections if d.get("clothingType")]
+    if len(clothing_types) >= 2:
+        compatibility = compatibility * 0.6 + garment_formality_score(clothing_types) * 0.4
     overall = int(round((((harmony * 0.4) + (compatibility * 0.45)) / 0.85) * 100))
     harmony_pct = int(round(harmony * 100))
     compatibility_pct = int(round(compatibility * 100))
