@@ -257,7 +257,7 @@ export default function LiveScoringPage() {
   const [walkStep, setWalkStep] = useState<number | null>(null)
 
   const GUEST_SCAN_LIMIT = 3
-  const [guestScans, setGuestScans] = useState(0)
+  const [, setGuestScans] = useState(0)
   const [showGuestLimitModal, setShowGuestLimitModal] = useState(false)
   const isGuest = sessionStatus !== "loading" && !session
 

@@ -26,6 +26,9 @@ export default function Page() {
 
   useEffect(() => {
     const stored = parseInt(localStorage.getItem("fitza-guest-scans") || "0", 10)
+    // localStorage is client-only, so this must run after mount rather than as a
+    // lazy initializer (which would cause a server/client hydration mismatch).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setGuestScans(stored)
   }, [])
 
