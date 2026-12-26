@@ -4,9 +4,7 @@
 
 Fitza is a full-stack AI fashion assistant. Point your camera at your outfit and Fitza scores it live. It names each piece of clothing, rates how well your colours and items go together, and gives you a personal styling tip in real time. You can also open the Matching page to describe an item and get a matching look, or upload photos of clothes to have an outfit rated.
 
-**Live app:** https://neural-ai-web.onrender.com
-
-**API:** https://neural-ai-api.onrender.com
+[Try Fitza AI](https://fitzaai.azurewebsites.net/) · [Start live scoring](https://fitzaai.azurewebsites.net/live-scoring)
 
 ## What Fitza Does
 
@@ -370,7 +368,7 @@ Outside an active window, 4 HTTP failures in a row reset the UI (clearing the sc
 
 ## API Reference
 
-All endpoints start with `/api`. In production the base URL is `https://neural-ai-api.onrender.com`.
+The backend uses the `/api` prefix. The Azure demo exposes selected scoring routes under `/scoring/api`, including the [health check](https://fitzaai.azurewebsites.net/scoring/api/health).
 
 ### `GET /api/health`
 
@@ -620,8 +618,8 @@ On the **`neural-ai-api`** service:
 
 On the **`neural-ai-web`** service:
 - `NEXTAUTH_SECRET`: a random string of 32 or more characters
-- `NEXTAUTH_URL`: `https://neural-ai-web.onrender.com` (or your custom domain)
-- `NEXT_PUBLIC_API_URL`: `https://neural-ai-api.onrender.com`
+- `NEXTAUTH_URL`: `https://your-app.example.com` (or your custom domain)
+- `NEXT_PUBLIC_API_URL`: `https://your-api.example.com`
 - `GEMINI_API_KEY`: for the generate-outfit and rate-outfit routes
 - `OPENAI_API_KEY`: fallback for image generation and vision analysis
 
